@@ -259,6 +259,8 @@ def build_period(rows: list[Row], cfg: Config, notes: list[str] | None = None) -
 
 def diff_periods(prev: dict, cur: dict) -> dict:
     """Perubahan dari periode `prev` ke `cur`."""
+    cur_names = {h["id"]: h["name"] for h in cur["holders"]}
+    b_name = lambda hid: cur_names.get(hid, hid)  # noqa: E731
     pk = {(h["stock"], h["holder"]): h for h in prev["holdings"]}
     ck = {(h["stock"], h["holder"]): h for h in cur["holdings"]}
 
@@ -272,6 +274,7 @@ def diff_periods(prev: dict, cur: dict) -> dict:
                 {
                     "stock": k[0],
                     "holder": k[1],
+                    "holder_name": b_name(k[1]),
                     "pct_prev": a["pct"],
                     "pct": b["pct"],
                     "shares_prev": a["shares"],
@@ -281,16 +284,32 @@ def diff_periods(prev: dict, cur: dict) -> dict:
                 }
             )
 
-    p_stocks = {s["code"] for s in prev["stocks"]}
-    c_stocks = {s["code"] for s in cur["stocks"]}
-    p_holders = {h["id"] for h in prev["holders"]}
-    c_holders = {h["id"] for h in cur["holders"]}
+    # Nama disertakan supaya frontend bisa menampilkan pemegang/emiten yang sudah tidak ada
+    # di periode berjalan tanpa memuat file periode sebelumnya.
+    stock_name = {s["code"]: s["name"] for s in prev["stocks"]} | {s["code"]: s["name"] for s in cur["stocks"]}
+    holder_name = {h["id"]: h["name"] for h in prev["holders"]} | {h["id"]: h["name"] for h in cur["holders"]}
+    p_stocks = set(s["code"] for s in prev["stocks"])
+    c_stocks = set(s["code"] for s in cur["stocks"])
+    p_holders = set(h["id"] for h in prev["holders"])
+    c_holders = set(h["id"] for h in cur["holders"])
     stocks_changed = sorted(
         {h["stock"] for h in added} | {h["stock"] for h in removed} | {h["stock"] for h in changed}
     )
 
     def slim(h):
-        return {"stock": h["stock"], "holder": h["holder"], "pct": h["pct"], "role": h["role"]}
+        return {
+            "stock": h["stock"],
+            "holder": h["holder"],
+            "holder_name": holder_name.get(h["holder"], h["holder"]),
+            "pct": h["pct"],
+            "role": h["role"],
+        }
+
+    def stock_ref(codes):
+        return [{"code": c, "name": stock_name.get(c, "")} for c in sorted(codes)]
+
+    def holder_ref(ids):
+        return [{"id": i, "name": holder_name.get(i, i)} for i in sorted(ids)]
 
     return {
         "from": prev["period"],
@@ -307,10 +326,10 @@ def diff_periods(prev: dict, cur: dict) -> dict:
             "role_changed": sum(1 for c in changed if c["role"] != c["role_prev"]),
         },
         "stocks_changed": stocks_changed,
-        "stocks_added": sorted(c_stocks - p_stocks),
-        "stocks_removed": sorted(p_stocks - c_stocks),
-        "holders_new": sorted(c_holders - p_holders),
-        "holders_exited": sorted(p_holders - c_holders),
+        "stocks_added": stock_ref(c_stocks - p_stocks),
+        "stocks_removed": stock_ref(p_stocks - c_stocks),
+        "holders_new": holder_ref(c_holders - p_holders),
+        "holders_exited": holder_ref(p_holders - c_holders),
         "holdings_added": [slim(h) for h in added],
         "holdings_removed": [slim(h) for h in removed],
         "holdings_changed": changed,

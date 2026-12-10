@@ -168,6 +168,10 @@ def test_diff(tmp_path):
     assert s["holdings_added"] == 1 and s["holdings_removed"] == 1
     assert s["pct_changed"] == 1 and s["role_changed"] == 1
     assert d["stocks_changed"] == ["AAAA", "BBBB"]
+    assert d["stocks_removed"] == [{"code": "BBBB", "name": "BETA Tbk"}]
+    assert d["holders_exited"] == [{"id": "z", "name": "Z"}]
+    assert d["holdings_removed"][0]["holder_name"] == "Z"
+    assert d["holdings_changed"][0]["holder_name"] == "X, PT"
 
 
 def test_cli_end_to_end(tmp_path):

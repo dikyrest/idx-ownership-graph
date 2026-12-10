@@ -3,8 +3,11 @@
 Visualisasi graph afiliasi kepemilikan saham emiten IDX, dari laporan KSEI
 **"Kepemilikan Saham di Atas 1%"** yang dipublikasikan di website IDX.
 
-Saat ini repo berisi **ETL**: mengubah file Excel KSEI menjadi JSON siap pakai untuk
-frontend (tabel saham/pemegang + network graph per grup afiliasi).
+Repo ini berisi dua bagian:
+
+- **ETL** (`etl/`, Python): mengubah file Excel KSEI menjadi JSON siap pakai.
+- **Frontend** (`web/`, React + Vite + Cytoscape.js): halaman Afiliasi berisi daftar grup,
+  tabel saham/pemegang, dan network graph per grup. Situs statis, tanpa server.
 
 > Kolom `CONTROLLER_OR_AFFILIATE` baru tersedia mulai laporan **Oktober 2026**.
 > Laporan September 2026 dan sebelumnya tidak memilikinya, sehingga tidak dipakai.
@@ -17,6 +20,31 @@ python -m etl          # baca data/raw/*.xlsx -> tulis data/processed/*.json
 python -m pytest -q    # test
 ```
 
+### Frontend
+
+```bash
+cd web
+npm install
+npm run dev        # http://localhost:5173 (menyalin data/processed ke web/public/data dulu)
+npm test           # unit test logika data (vitest)
+npm run build      # hasil statis di web/dist, bisa di-hosting di GitHub Pages / hosting statis apa pun
+```
+
+Fitur halaman Afiliasi:
+
+- Pencarian grup / pemegang (termasuk varian nama) / kode & nama saham; kode saham persis
+  diletakkan paling atas. Saham tanpa pemegang berlabel diberi penjelasan.
+- Filter peran pemegang (Pengendali / Terafiliasi / Keduanya), urutan (jumlah saham, jumlah
+  pemegang, % gabungan, nama), dan opsi menampilkan pemegang non-afiliasi.
+- Kartu grup: tabel per saham atau per pemegang dengan bar persentase; graph dengan zoom,
+  pas-layar, layar penuh, tooltip, dan sorotan dua arah antara baris tabel dan node.
+  Klik 2× node untuk berpindah ke grup lain yang terhubung (emiten yang juga pemegang, atau
+  akun kustodian).
+- Penanda perubahan dibanding bulan sebelumnya (baru, keluar, Δ%, label berubah) serta
+  banner dan modal "Perubahan" berisi rincian lengkap.
+- Pilihan periode, mode gelap, dan state di URL (`#p=2026-11&q=panr&open=g-panr`) supaya
+  tautan bisa dibagikan.
+
 ### Menambah bulan baru
 
 1. Unduh file Excel laporan kepemilikan >1% bulan tersebut dari website IDX.
@@ -24,6 +52,7 @@ python -m pytest -q    # test
 3. Jalankan `python -m etl`. Periode dibaca dari kolom `DATE` di dalam file; diff otomatis
    dibuat untuk setiap pasangan bulan berurutan.
 4. Periksa catatan perbaikan data yang dicetak (juga tersimpan di `index.json`).
+5. Frontend otomatis memakai data baru pada `npm run dev` / `npm run build` berikutnya.
 
 ## Struktur
 
@@ -36,6 +65,8 @@ etl/normalize.py     identitas pemegang, deteksi kustodian, pembacaan config
 etl/build.py         bangun dataset per periode + diff
 etl/__main__.py      CLI
 tests/               pytest
+web/                 frontend (React + Vite + Cytoscape.js)
+web/src/model.ts     logika data frontend (filter, baris tabel, elemen graph, perubahan)
 ```
 
 ## Pembersihan data yang dilakukan
@@ -109,9 +140,11 @@ substantif. `id` grup = `g-` + kode saham terkecil (abjad) di grup.
 ### `data/processed/diff_A_B.json`
 
 `summary` (jumlah saham berubah, saham/pemegang baru & keluar, kepemilikan ditambah/dihapus,
-perubahan %, perubahan label) beserta daftar rinciannya: `stocks_changed`, `stocks_added`,
-`stocks_removed`, `holders_new`, `holders_exited`, `holdings_added`, `holdings_removed`,
-`holdings_changed` (dengan nilai `*_prev`).
+perubahan %, perubahan label) beserta daftar rinciannya: `stocks_changed` (kode),
+`stocks_added` / `stocks_removed` (`{code, name}`), `holders_new` / `holders_exited` (`{id, name}`),
+`holdings_added` / `holdings_removed` (`{stock, holder, holder_name, pct, role}`), dan
+`holdings_changed` (dengan `holder_name` dan nilai `*_prev`). Nama disertakan supaya pemegang yang
+sudah keluar tetap bisa ditampilkan tanpa memuat file periode sebelumnya.
 
 ## Config manual
 
