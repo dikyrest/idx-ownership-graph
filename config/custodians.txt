@@ -1,0 +1,6 @@
+# Override deteksi akun kustodian/nominee (pola default ada di etl/normalize.py).
+# Akun kustodian tetap tampil di tabel, tetapi TIDAK dipakai untuk menyambungkan grup afiliasi,
+# karena satu nama kustodian bisa mewakili banyak pemilik manfaat berbeda.
+#   +NAMA   paksa dianggap kustodian
+#   -NAMA   paksa dianggap BUKAN kustodian
+# Nama ditulis persis seperti di file KSEI (huruf besar/kecil dan spasi ganda diabaikan).
