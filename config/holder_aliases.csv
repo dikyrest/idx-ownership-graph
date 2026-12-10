@@ -1,0 +1,5 @@
+# Gabungkan nama pemegang yang merupakan entitas sama tetapi tidak tertangkap normalisasi otomatis.
+# Normalisasi otomatis sudah menyatukan beda tanda baca, isi kurung, dan PT/TBK/PERSERO
+# (mis. "PT. X" = "X, PT" = "PT X TBK"). Isi file ini hanya untuk kasus lain, misalnya salah ketik.
+# Kolom: alias (nama persis seperti di file KSEI), canonical (nama yang dipakai)
+alias,canonical
