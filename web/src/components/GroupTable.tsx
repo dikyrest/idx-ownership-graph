@@ -23,7 +23,7 @@ export function RoleBadge({ role }: { role: string | null }) {
   return <span className={`badge role-${role ?? "other"}`}>{ROLE_LABEL[role ?? "other"]}</span>;
 }
 
-function ChangeNote({ h, changes }: { h: Holding; changes: ChangeIndex | null }) {
+export function ChangeNote({ h, changes }: { h: Holding; changes: ChangeIndex | null }) {
   const c = changes?.byHolding.get(holdingKey(h.stock, h.holder));
   if (!c) return null;
   if (c.kind === "added") return <span className="chg chg-new" title="Belum ada di periode sebelumnya">baru</span>;

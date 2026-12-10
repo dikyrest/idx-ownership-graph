@@ -260,3 +260,52 @@ tr.hl td.c-bar .bar { filter: saturate(1.6); }
 .diff-summary { margin-top: 0; }
 .diff-table td { font-size: 12px; }
 .more-btn { margin: 10px auto 0; display: block; }
+
+/* ---------- tampilan per saham */
+.segs { display: inline-flex; }
+.segs .seg { border-radius: 0; }
+.segs .seg:first-child { border-radius: 6px 0 0 6px; }
+.segs .seg:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.segs .seg.on { position: relative; z-index: 1; }
+
+.shead {
+  display: grid; align-items: center; gap: 12px;
+  grid-template-columns: 12px 52px minmax(140px, 1.3fr) minmax(160px, 1.4fr) 120px 150px 92px minmax(140px, 1fr);
+}
+.shead .code { text-align: center; }
+.sname { font-weight: 650; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stop { min-width: 0; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; font-size: 12px; }
+.stop .caps { font-size: 10px; flex: none; }
+.stop-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.stop b { flex: none; font-variant-numeric: tabular-nums; }
+.schg { display: flex; gap: 4px; justify-content: flex-end; }
+.sholders { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.sgroup {
+  min-width: 0; display: flex; justify-content: flex-end; gap: 4px; font-size: 12px; white-space: nowrap;
+  color: var(--brand); border-radius: 4px; padding: 2px 4px; cursor: pointer;
+}
+.sgroup:hover, .sgroup:focus-visible { background: var(--brand-soft); text-decoration: underline; outline: none; }
+.sgroup-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sgroup.none { color: var(--muted); cursor: default; font-style: italic; }
+.sgroup.none:hover { background: none; text-decoration: none; }
+
+.comp { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--panel-2); border: 1px solid var(--line); }
+.comp i { display: block; height: 100%; }
+.comp-ctrl { background: var(--ctrl); }
+.comp-aff { background: var(--aff-fill); }
+.comp-other { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.comp-rest { background: var(--panel-2); border: 1px solid var(--line); }
+.slegend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 0 2px 2px; }
+.slegend span { display: inline-flex; align-items: center; gap: 5px; }
+.comp-key { width: 14px; height: 8px; border-radius: 999px; display: inline-block; }
+.c-num { width: 120px; text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+
+@media (max-width: 1180px) {
+  .shead { grid-template-columns: 12px 52px minmax(120px, 1fr) minmax(140px, 1.2fr) 100px 92px; }
+  .shead .schg, .shead .sgroup { display: none; }
+}
+@media (max-width: 640px) {
+  .shead { grid-template-columns: 12px 48px minmax(0, 1fr) 70px; gap: 8px; }
+  .shead .stop, .shead .sholders { display: none; }
+  .c-num { display: none; }
+}

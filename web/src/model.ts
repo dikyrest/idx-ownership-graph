@@ -8,6 +8,8 @@ export interface Indexed {
   group: Map<string, Group>;
   holdingsByStock: Map<string, Holding[]>; // urut % menurun
   haystack: Map<string, string>; // group id -> teks pencarian (huruf kecil)
+  stockHaystack: Map<string, string>; // kode saham -> teks pencarian (huruf kecil)
+  stocksByHolder: Map<string, Holding[]>; // urut % menurun
 }
 
 export function indexPeriod(data: PeriodData): Indexed {
@@ -32,7 +34,23 @@ export function indexPeriod(data: PeriodData): Indexed {
     }
     haystack.set(g.id, parts.join(" \u0001 ").toLowerCase());
   }
-  return { data, stock, holder, group, holdingsByStock, haystack };
+  const stockHaystack = new Map<string, string>();
+  const stocksByHolder = new Map<string, Holding[]>();
+  for (const st of data.stocks) {
+    const parts = [st.code, st.name];
+    for (const h of holdingsByStock.get(st.code) ?? []) {
+      const hd = holder.get(h.holder);
+      if (hd) parts.push(hd.name, ...(hd.aliases ?? []));
+    }
+    stockHaystack.set(st.code, parts.join(" \u0001 ").toLowerCase());
+  }
+  for (const h of data.holdings) {
+    let arr = stocksByHolder.get(h.holder);
+    if (!arr) stocksByHolder.set(h.holder, (arr = []));
+    arr.push(h);
+  }
+  for (const arr of stocksByHolder.values()) arr.sort((a, b) => b.pct - a.pct);
+  return { data, stock, holder, group, holdingsByStock, haystack, stockHaystack, stocksByHolder };
 }
 
 /** Peran pemegang di dalam satu grup ("both" = pengendali di satu saham, afiliasi di saham lain). */
@@ -79,6 +97,124 @@ export function filterGroups(ix: Indexed, { q, role, sort }: GroupQuery): Group[
     if (i > 0) out = [out[i], ...out.slice(0, i), ...out.slice(i + 1)];
   }
   return out;
+}
+
+// ---------------------------------------------------------------- tampilan per saham
+
+export type StockSortKey = "code" | "ctrl" | "labeled" | "holders" | "changed";
+
+export interface StockQuery {
+  q: string;
+  role: RoleFilter;
+  sort: StockSortKey;
+}
+
+/** Ringkasan satu baris saham untuk tampilan "Saham". */
+export interface StockSummary {
+  stock: Stock;
+  /** Pemegang utama: pengendali terbesar, atau terafiliasi terbesar, atau pemegang terbesar. */
+  top: { holding: Holding; holder: Holder; kind: "controller" | "affiliate" | "other" } | null;
+  otherPct: number; // pemegang >1% tanpa label
+  added: number; // pemegang baru dibanding periode sebelumnya
+  removed: number; // pemegang yang keluar
+  labelChanged: boolean;
+}
+
+export function summarizeStock(ix: Indexed, code: string, ci: ChangeIndex | null): StockSummary {
+  const stock = ix.stock.get(code)!;
+  const rows = ix.holdingsByStock.get(code) ?? [];
+  const pick =
+    (rows.find((h) => h.role === "controller") && { h: rows.find((h) => h.role === "controller")!, kind: "controller" as const }) ||
+    (rows.find((h) => h.role === "affiliate") && { h: rows.find((h) => h.role === "affiliate")!, kind: "affiliate" as const }) ||
+    (rows[0] && { h: rows[0], kind: "other" as const }) ||
+    null;
+  let added = 0;
+  if (ci) for (const h of rows) if (ci.byHolding.get(holdingKey(code, h.holder))?.kind === "added") added++;
+  return {
+    stock,
+    top: pick ? { holding: pick.h, holder: ix.holder.get(pick.h.holder)!, kind: pick.kind } : null,
+    otherPct: round2(Math.max(0, stock.total_pct - stock.labeled_pct)),
+    added,
+    removed: ci?.removedByStock.get(code)?.length ?? 0,
+    labelChanged: !!ci?.labelChangedStocks.has(code),
+  };
+}
+
+function stockMatchesRole(ix: Indexed, code: string, role: RoleFilter): boolean {
+  if (role === "all") return true;
+  const rows = ix.holdingsByStock.get(code) ?? [];
+  if (role === "both") return rows.some((h) => h.role && ix.holder.get(h.holder)?.role === "both");
+  return rows.some((h) => h.role === role);
+}
+
+export function filterStocks(ix: Indexed, { q, role, sort }: StockQuery, ci: ChangeIndex | null): Stock[] {
+  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+  let out = ix.data.stocks.filter(
+    (st) => stockMatchesRole(ix, st.code, role) && tokens.every((t) => ix.stockHaystack.get(st.code)!.includes(t)),
+  );
+  const byCode = (a: Stock, b: Stock) => a.code.localeCompare(b.code);
+  const anyChange = new Set(ci?.diff.stocks_changed ?? []);
+  const changed = (st: Stock) => (ci ? Number(ci.labelChangedStocks.has(st.code)) * 2 + Number(anyChange.has(st.code)) : 0);
+  const cmp: Record<StockSortKey, (a: Stock, b: Stock) => number> = {
+    code: byCode,
+    ctrl: (a, b) => b.controller_pct - a.controller_pct || byCode(a, b),
+    labeled: (a, b) => b.labeled_pct - a.labeled_pct || byCode(a, b),
+    holders: (a, b) => b.holder_count - a.holder_count || byCode(a, b),
+    changed: (a, b) => changed(b) - changed(a) || byCode(a, b),
+  };
+  out = [...out].sort(cmp[sort]);
+  const exact = tokens.length === 1 ? tokens[0].toUpperCase() : null;
+  if (exact) {
+    const i = out.findIndex((st) => st.code === exact);
+    if (i > 0) out = [out[i], ...out.slice(0, i), ...out.slice(i + 1)];
+  }
+  return out;
+}
+
+/** Saham lain per pemegang yang ditampilkan di graph satu saham. */
+export const STOCK_GRAPH_LINKS = 8;
+
+/**
+ * Graph untuk satu saham: saham itu, semua pemegang >1%-nya, dan untuk pemegang berlabel
+ * non-kustodian, saham lain tempat ia juga berlabel (maks. STOCK_GRAPH_LINKS per pemegang).
+ */
+export function stockGraphElements(ix: Indexed, code: string): (GraphNode | GraphEdge)[] {
+  const nodes: GraphNode[] = [];
+  const edges: GraphEdge[] = [];
+  const seen = new Set<string>();
+  const addStock = (c: string) => {
+    const id = stockNodeId(c);
+    if (seen.has(id)) return;
+    seen.add(id);
+    nodes.push({ data: { id, label: c, kind: "stock", title: `${c} · ${ix.stock.get(c)?.name ?? ""}` } });
+  };
+  const edge = (h: Holding) => {
+    const holder = ix.holder.get(h.holder)!;
+    edges.push({
+      data: {
+        id: `e:${h.stock}|${h.holder}`, source: holderNodeId(h.holder), target: stockNodeId(h.stock), kind: "holding",
+        role: h.role ?? "other", pct: h.pct, width: 1 + Math.sqrt(h.pct) * 0.55,
+        title: `${holder.name} → ${h.stock}: ${fmtPct(h.pct)}`,
+      },
+    });
+  };
+  addStock(code);
+  for (const h of ix.holdingsByStock.get(code) ?? []) {
+    const holder = ix.holder.get(h.holder)!;
+    const others = h.role ? (ix.stocksByHolder.get(h.holder) ?? []).filter((x) => x.stock !== code && x.role) : [];
+    const role: HolderRole | "other" = !h.role ? "other" : others.some((x) => x.role !== h.role) ? "both" : h.role;
+    nodes.push({
+      data: { id: holderNodeId(h.holder), label: holder.name, kind: "holder", role, custodian: holder.is_custodian, title: holder.name },
+    });
+    seen.add(holderNodeId(h.holder));
+    edge(h);
+    if (holder.is_custodian) continue;
+    for (const x of others.slice(0, STOCK_GRAPH_LINKS)) {
+      addStock(x.stock);
+      edge(x);
+    }
+  }
+  return [...nodes, ...edges];
 }
 
 /** Saham yang cocok persis dengan kueri tetapi tidak punya grup (tak ada pemegang berlabel). */
