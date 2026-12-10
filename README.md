@@ -45,6 +45,21 @@ Fitur halaman Afiliasi:
 - Pilihan periode, mode gelap, dan state di URL (`#p=2026-11&q=panr&open=g-panr`) supaya
   tautan bisa dibagikan.
 
+### Deploy (GitHub Pages)
+
+Workflow `.github/workflows/deploy.yml`:
+
+- **Setiap pull request:** test ETL, menjalankan ETL dan memastikan `data/processed` di repo sudah
+  sama dengan hasilnya, test frontend, lalu build.
+- **Setiap push ke `main`** (atau dijalankan manual dari tab Actions): langkah yang sama, lalu
+  `web/dist` diterbitkan ke GitHub Pages.
+
+Aktivasi satu kali: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+Situs terbit di `https://<user>.github.io/idx-ownership-graph/`.
+
+> Untuk repo **privat**, GitHub Pages memerlukan paket berbayar (GitHub Pro/Team/Enterprise), dan
+> situs yang terbit tetap bisa diakses publik (kecuali Enterprise Cloud dengan visibilitas privat).
+
 ### Menambah bulan baru
 
 1. Unduh file Excel laporan kepemilikan >1% bulan tersebut dari website IDX.
@@ -53,6 +68,8 @@ Fitur halaman Afiliasi:
    dibuat untuk setiap pasangan bulan berurutan.
 4. Periksa catatan perbaikan data yang dicetak (juga tersimpan di `index.json`).
 5. Frontend otomatis memakai data baru pada `npm run dev` / `npm run build` berikutnya.
+6. Commit `data/raw/` dan `data/processed/` bersamaan; CI menolak bila `data/processed` tidak
+   sesuai hasil ETL. Setelah masuk `main`, situs terbit ulang otomatis.
 
 ## Struktur
 
