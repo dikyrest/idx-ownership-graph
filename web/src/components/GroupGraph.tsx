@@ -13,16 +13,17 @@ interface Props {
   onJump: (nodeId: string) => void;
 }
 
+// Selaras dengan variabel CSS di styles.css (palet merah–abu–emas).
 const PALETTE = {
   light: {
-    stock: "#0b6e66", stockText: "#ffffff", controller: "#9b4dca", affiliate: "#16938c",
-    other: "#b9c0c6", label: "#2b3035", labelBg: "#f6f5f1", ctrlEdge: "#b672d8", affEdge: "#62b5ae",
-    otherEdge: "#cfd4d8", issuerEdge: "#8a8f94",
+    stock: "#3b414b", stockText: "#ffffff", controller: "#b8141f", affiliate: "#c9971c",
+    other: "#b7bcc4", label: "#262a30", labelBg: "#f7f8fa", ctrlEdge: "#d2545b", affEdge: "#d6b257",
+    otherEdge: "#cfd3d9", issuerEdge: "#8a9099",
   },
   dark: {
-    stock: "#14a094", stockText: "#06201d", controller: "#c07ae6", affiliate: "#2fb8ae",
-    other: "#5d666e", label: "#d8dde2", labelBg: "#1b1f23", ctrlEdge: "#b67ad8", affEdge: "#3f9e97",
-    otherEdge: "#4a5259", issuerEdge: "#8a9298",
+    stock: "#c9ced6", stockText: "#15171a", controller: "#f0646a", affiliate: "#d9a838",
+    other: "#5c626b", label: "#dde0e5", labelBg: "#17191c", ctrlEdge: "#c8555b", affEdge: "#a8873a",
+    otherEdge: "#474c54", issuerEdge: "#8a9099",
   },
 };
 

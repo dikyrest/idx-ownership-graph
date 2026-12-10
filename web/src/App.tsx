@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import DiffModal from "./components/DiffModal";
 import GroupCard from "./components/GroupCard";
+import Logo from "./components/Logo";
 import Modal from "./components/Modal";
 import {
   filterGroups, fmtDate, fmtPeriod, indexChanges, indexPeriod, ungroupedStock,
@@ -210,6 +211,7 @@ export default function App() {
     setBannerHidden(true);
   };
 
+  const filtered = q !== "" || role !== "all" || sort !== "stocks" || showOthers;
   const meta = index?.periods.find((p) => p.period === period);
   const s = changes?.diff.summary;
 
@@ -217,9 +219,11 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">IDX</span>
-          <span className="brand-sub">Afiliasi Kepemilikan Saham ≥1%</span>
-          <button className="btn ghost" onClick={() => setGuideOpen(true)}>Panduan</button>
+          <Logo />
+          <div className="brand-text">
+            <span className="brand-mark">Peta Afiliasi</span>
+            <span className="brand-sub">Kepemilikan Saham ≥1%</span>
+          </div>
         </div>
         <div className="top-right">
           {index && (
@@ -232,9 +236,18 @@ export default function App() {
               </select>
             </label>
           )}
-          {meta && <span className="muted small">Per {fmtDate(meta.date)} · Sumber: KSEI</span>}
-          {changes && <button className="btn ghost" onClick={() => setDiffOpen(true)}>Perubahan</button>}
-          <button className="icon-btn" onClick={toggleDark} title="Ganti tema" aria-label="Ganti tema">{dark ? "☀" : "☾"}</button>
+          {meta && <span className="muted small period-meta">Per {fmtDate(meta.date)} · Sumber: KSEI</span>}
+          <span className="top-sep" />
+          {changes && (
+            <button className="btn nav" onClick={() => setDiffOpen(true)} title="Lihat perubahan dibanding periode sebelumnya">
+              <span aria-hidden>⇄</span> Perubahan
+              {s && <span className="pill">{s.stocks_changed}</span>}
+            </button>
+          )}
+          <button className="btn nav" onClick={() => setGuideOpen(true)}>
+            <span aria-hidden>?</span> Panduan
+          </button>
+          <button className="icon-btn" onClick={toggleDark} title={dark ? "Tema terang" : "Tema gelap"} aria-label="Ganti tema">{dark ? "☀" : "☾"}</button>
         </div>
       </header>
 
@@ -243,40 +256,51 @@ export default function App() {
           <span className="search-icon">⌕</span>
           <input
             className="search"
-            placeholder="Cari grup, pemegang, saham…"
+            placeholder="Cari grup, pemegang, atau kode saham…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             aria-label="Cari"
           />
           {q && <button className="clear" onClick={() => setQ("")} aria-label="Hapus pencarian">✕</button>}
         </div>
-        <label className="ctl">
-          <span className="caps">Pemegang</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as RoleFilter)}>
-            <option value="all">Semua</option>
-            <option value="controller">Pengendali</option>
-            <option value="affiliate">Terafiliasi</option>
-            <option value="both">Keduanya</option>
-          </select>
-        </label>
-        <div className="ctl">
-          <span className="caps">Urutkan</span>
-          {(
-            [["stocks", "Saham"], ["holders", "Pemegang"], ["pct", "% Gabungan"], ["name", "Nama"]] as [SortKey, string][]
-          ).map(([k, l]) => (
-            <button key={k} className={sort === k ? "seg on" : "seg"} onClick={() => setSort(k)}>
-              {l}{sort === k && k !== "name" ? " ↓" : ""}
-            </button>
-          ))}
+        <div className="filters">
+          <label className="field">
+            <span className="caps">Jenis pemegang</span>
+            <select value={role} onChange={(e) => setRole(e.target.value as RoleFilter)}>
+              <option value="all">Semua</option>
+              <option value="controller">Pengendali</option>
+              <option value="affiliate">Terafiliasi</option>
+              <option value="both">Keduanya</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="caps">Urutkan</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+              <option value="stocks">Jumlah saham terbanyak</option>
+              <option value="holders">Jumlah pemegang terbanyak</option>
+              <option value="pct">% gabungan tertinggi</option>
+              <option value="name">Nama grup (A–Z)</option>
+            </select>
+          </label>
+          <label className="switch" title="Tampilkan juga pemegang >1% yang tidak berlabel pengendali/afiliasi">
+            <input type="checkbox" checked={showOthers} onChange={(e) => setShowOthers(e.target.checked)} />
+            <span className="switch-track" aria-hidden />
+            Tampilkan non-afiliasi
+          </label>
         </div>
-        <label className="ctl check" title="Tampilkan juga pemegang >1% yang tidak berlabel pengendali/afiliasi">
-          <input type="checkbox" checked={showOthers} onChange={(e) => setShowOthers(e.target.checked)} />
-          Non-afiliasi
-        </label>
-        <button className="btn danger" onClick={reset}>Reset</button>
+      </div>
+
+      <div className="results-bar">
+        <span>
+          <b>{groups.length}</b> <span className="muted">grup ditemukan</span>
+        </span>
+        {filtered && (
+          <button className="link-btn" onClick={reset}>Hapus semua filter</button>
+        )}
         <span className="spacer" />
-        <span className="muted small">{groups.length} grup</span>
-        <button className="btn" onClick={() => setOpen(new Set())} disabled={!open.size}>▾ Tutup Semua</button>
+        {open.size > 0 && (
+          <button className="link-btn" onClick={() => setOpen(new Set())}>Tutup {open.size} grup yang terbuka</button>
+        )}
       </div>
 
       <main className="groups">
@@ -331,8 +355,8 @@ export default function App() {
               <span className="down">−{s.holders_exited} investor keluar</span> · {s.role_changed} label berubah
             </div>
           </div>
-          <button className="btn primary" onClick={() => { setDiffOpen(true); dismissBanner(); }}>Lihat Detail →</button>
-          <button className="btn" onClick={dismissBanner}>Nanti Saja</button>
+          <button className="btn ghost" onClick={dismissBanner}>Nanti saja</button>
+          <button className="btn primary" onClick={() => { setDiffOpen(true); dismissBanner(); }}>Lihat detail →</button>
         </div>
       )}
 
@@ -349,7 +373,7 @@ export default function App() {
             <li><b>% di badge saham</b> = jumlah persentase pemegang berlabel di saham tersebut.</li>
             <li><span className="badge role-both">Keduanya</span> = pengendali di satu saham dan afiliasi di saham lain dalam grup.</li>
             <li><span className="badge tag">Kustodian</span> = akun kustodian/nominee; ditampilkan, tetapi tidak dipakai menyambungkan grup.</li>
-            <li><b>Graph:</b> garis ungu solid = pengendali, garis putus-putus = terafiliasi, garis titik abu = pemegang tersebut juga emiten di grup.
+            <li><b>Graph:</b> garis merah solid = pengendali, garis emas putus-putus = terafiliasi, garis titik abu = pemegang tersebut juga emiten di grup.
               Arahkan kursor ke baris tabel untuk menyorot node. Klik 2× node untuk berpindah ke grup lain yang terhubung.</li>
             <li><b>Δ label / baru / keluar</b> = perubahan dibanding periode sebelumnya.</li>
             <li>Kolom label baru tersedia sejak laporan Oktober 2026.</li>
