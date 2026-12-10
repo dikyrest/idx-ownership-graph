@@ -1,12 +1,13 @@
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from "cytoscape";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { graphElements, type Indexed, type RowOpts } from "../model";
-import type { Group } from "../types";
+import type { GraphEdge, GraphNode } from "../model";
 
 interface Props {
-  ix: Indexed;
-  group: Group;
-  opts: RowOpts;
+  /** Elemen graph dari graphElements() atau stockGraphElements(). */
+  graph: (GraphNode | GraphEdge)[];
+  showOthers: boolean;
+  /** Teks petunjuk klik 2× di legenda. */
+  jumpHint?: string;
   dark: boolean;
   highlight: string | null;
   onHover: (nodeId: string | null) => void;
@@ -87,7 +88,7 @@ function seedPositions(els: ElementDefinition[]) {
   place(holders, 160 + holders.length * 4);
 }
 
-export default function GroupGraph({ ix, group, opts, dark, highlight, onHover, onJump }: Props) {
+export default function GroupGraph({ graph, showOthers, jumpHint = "Klik 2× untuk berpindah", dark, highlight, onHover, onJump }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -96,10 +97,11 @@ export default function GroupGraph({ ix, group, opts, dark, highlight, onHover, 
   cb.current = { onHover, onJump };
 
   const elements = useMemo(() => {
-    const els = graphElements(ix, group, opts) as unknown as ElementDefinition[];
+    // Salin supaya posisi awal tidak menempel ke objek milik pemanggil.
+    const els = graph.map((e) => ({ data: { ...e.data } })) as unknown as ElementDefinition[];
     seedPositions(els);
     return els;
-  }, [ix, group, opts]);
+  }, [graph]);
 
   useEffect(() => {
     const cy = cytoscape({
@@ -199,8 +201,8 @@ export default function GroupGraph({ ix, group, opts, dark, highlight, onHover, 
         <span><i className="lg-dot lg-ctrl" />Pengendali</span>
         <span><i className="lg-dot lg-aff" />Terafiliasi</span>
         <span><i className="lg-dot lg-both" />Keduanya</span>
-        {opts.showOthers && <span><i className="lg-dot lg-other" />Non-afiliasi</span>}
-        <span className="muted">Klik 2× untuk berpindah</span>
+        {showOthers && <span><i className="lg-dot lg-other" />Non-afiliasi</span>}
+        <span className="muted">{jumpHint}</span>
       </div>
     </div>
   );

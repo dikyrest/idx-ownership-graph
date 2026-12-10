@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useState } from "react";
-import { fmtPct, groupHasLabelChanges, type ChangeIndex, type Indexed, type RowOpts } from "../model";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
+import { fmtPct, graphElements, groupHasLabelChanges, type ChangeIndex, type Indexed, type RowOpts } from "../model";
 import type { Group } from "../types";
 import GroupTable, { type TableView } from "./GroupTable";
 
@@ -27,6 +27,7 @@ function GroupCard({ ix, group, open, onToggle, opts, changes, dark, onJumpNode,
   const nAff = group.affiliates.length;
   const nBoth = group.both.length;
   const changed = groupHasLabelChanges(group, changes);
+  const graph = useMemo(() => (open ? graphElements(ix, group, opts) : []), [open, ix, group, opts]);
 
   return (
     <section className={`gcard${open ? " open" : ""}`} id={group.id}>
@@ -64,9 +65,8 @@ function GroupCard({ ix, group, open, onToggle, opts, changes, dark, onJumpNode,
           />
           <Suspense fallback={<div className="graph graph-loading muted">Memuat graph…</div>}>
             <GroupGraph
-              ix={ix}
-              group={group}
-              opts={opts}
+              graph={graph}
+              showOthers={opts.showOthers}
               dark={dark}
               highlight={highlight}
               onHover={setHighlight}

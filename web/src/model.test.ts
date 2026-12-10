@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  filterGroups, fmtDelta, fmtPct, graphElements, groupHasLabelChanges, groupRole, holderSections,
-  indexChanges, indexPeriod, stockSections, ungroupedStock,
+  filterGroups, filterStocks, fmtDelta, fmtPct, graphElements, groupHasLabelChanges, groupRole, holderSections,
+  indexChanges, indexPeriod, stockGraphElements, stockSections, summarizeStock, ungroupedStock,
 } from "./model";
 import type { DiffData, PeriodData } from "./types";
 import { buildHash, parseHash } from "./urlState";
@@ -124,6 +124,36 @@ describe("perubahan", () => {
   });
 });
 
+describe("tampilan per saham", () => {
+  const codes = (q: string, sort: "code" | "ctrl" | "labeled" | "holders" = "code", role: "all" | "controller" | "affiliate" | "both" = "all") =>
+    filterStocks(ix, { q, role, sort }, null).map((s) => s.code);
+  it("semua saham ikut, termasuk yang tanpa grup; cari lewat nama pemegang tak berlabel juga", () => {
+    expect(codes("")).toEqual(["AAAA", "BBBB", "CCCC", "DDDD"]);
+    expect(codes("publik")).toEqual(["AAAA", "DDDD"]);
+    expect(codes("delta")).toEqual(["DDDD"]);
+  });
+  it("urutan dan filter peran", () => {
+    expect(codes("", "ctrl")).toEqual(["BBBB", "AAAA", "CCCC", "DDDD"]);
+    expect(codes("", "holders")[0]).toBe("AAAA");
+    expect(codes("", "code", "affiliate")).toEqual(["BBBB"]);
+    expect(codes("", "code", "both")).toEqual(["AAAA", "BBBB"]);
+    expect(codes("cccc", "ctrl")[0]).toBe("CCCC");
+  });
+  it("ringkasan: pemegang utama dan sisa pemegang >1%", () => {
+    const a = summarizeStock(ix, "AAAA", null);
+    expect([a.top?.holder.id, a.top?.kind, a.otherPct]).toEqual(["induk", "controller", 3]);
+    const d = summarizeStock(ix, "DDDD", null);
+    expect([d.top?.holder.id, d.top?.kind]).toEqual(["publik", "other"]);
+  });
+  it("graph satu saham menyertakan saham lain dari pemegang berlabel", () => {
+    const els = stockGraphElements(ix, "AAAA");
+    const nodes = els.filter((e) => !("source" in e.data)).map((e) => e.data.id).sort();
+    expect(nodes).toEqual(["h:budi", "h:induk", "h:publik", "s:AAAA", "s:BBBB"]);
+    const budi = els.find((e) => e.data.id === "h:budi")!;
+    expect((budi.data as { role: string }).role).toBe("both");
+  });
+});
+
 describe("format & URL", () => {
   it("format angka gaya Indonesia", () => {
     expect(fmtPct(84.86)).toBe("84,86%");
@@ -131,9 +161,9 @@ describe("format & URL", () => {
     expect(fmtDelta(-0.25)).toBe("−0,25");
   });
   it("hash URL bolak-balik", () => {
-    const s = { p: "2026-11", q: "pt induk", role: "both" as const, sort: "name" as const, others: true, open: ["g-a", "g-b"] };
+    const s = { p: "2026-11", q: "pt induk", role: "both" as const, sort: "name" as const, view: "stocks" as const, ssort: "ctrl" as const, others: true, open: ["g-a", "g-b"] };
     expect(parseHash(buildHash(s))).toEqual(s);
-    expect(buildHash({ p: null, q: "", role: "all", sort: "stocks", others: false, open: [] })).toBe("");
+    expect(buildHash({ p: null, q: "", role: "all", sort: "stocks", view: "groups", ssort: "code", others: false, open: [] })).toBe("");
     expect(parseHash("#role=hack&sort=x").role).toBe("all");
   });
 });

@@ -2,13 +2,14 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import DiffModal from "./components/DiffModal";
 import GroupCard from "./components/GroupCard";
 import Logo from "./components/Logo";
+import StockCard, { stockCardId } from "./components/StockCard";
 import Modal from "./components/Modal";
 import {
-  filterGroups, fmtDate, fmtPeriod, indexChanges, indexPeriod, ungroupedStock,
-  type ChangeIndex, type Indexed, type RoleFilter, type RowOpts, type SortKey,
+  filterGroups, filterStocks, fmtDate, fmtPeriod, indexChanges, indexPeriod, ungroupedStock,
+  type ChangeIndex, type Indexed, type RoleFilter, type RowOpts, type SortKey, type StockSortKey,
 } from "./model";
 import type { DiffData, IndexData, PeriodData } from "./types";
-import { readHash, writeHash, type UrlState } from "./urlState";
+import { readHash, writeHash, type UrlState, type View } from "./urlState";
 
 const PAGE = 40;
 
@@ -42,6 +43,8 @@ export default function App() {
   const [q, setQ] = useState(initial.q);
   const [role, setRole] = useState<RoleFilter>(initial.role);
   const [sort, setSort] = useState<SortKey>(initial.sort);
+  const [view, setView] = useState<View>(initial.view);
+  const [ssort, setSsort] = useState<StockSortKey>(initial.ssort);
   const [showOthers, setShowOthers] = useState(initial.others);
   const [open, setOpen] = useState<Set<string>>(new Set(initial.open));
   const [limit, setLimit] = useState(PAGE);
@@ -92,6 +95,8 @@ export default function App() {
       setQ(s.q);
       setRole(s.role);
       setSort(s.sort);
+      setView(s.view);
+      setSsort(s.ssort);
       setShowOthers(s.others);
       setOpen(new Set(s.open));
       scrollTarget.current = s.open[0] ?? null;
@@ -101,14 +106,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    writeHash({ p: period, q, role, sort, others: showOthers, open: [...open] });
-  }, [period, q, role, sort, showOthers, open]);
+    writeHash({ p: period, q, role, sort, view, ssort, others: showOthers, open: [...open] });
+  }, [period, q, role, sort, view, ssort, showOthers, open]);
 
   // ---- filter
   const dq = useDeferredValue(q);
   const groups = useMemo(() => (ix ? filterGroups(ix, { q: dq, role, sort }) : []), [ix, dq, role, sort]);
+  const stocks = useMemo(
+    () => (ix && view === "stocks" ? filterStocks(ix, { q: dq, role, sort: ssort }, changes) : []),
+    [ix, view, dq, role, ssort, changes],
+  );
   const lonely = useMemo(() => (ix && dq && !groups.length ? ungroupedStock(ix, dq) : null), [ix, dq, groups.length]);
-  useEffect(() => setLimit(PAGE), [dq, role, sort, period]);
+  useEffect(() => setLimit(PAGE), [dq, role, sort, ssort, view, period]);
+  // Id kartu yang sedang tampil, sesuai tampilan aktif.
+  const itemIds = useMemo(
+    () => (view === "groups" ? groups.map((g) => g.id) : stocks.map((st) => stockCardId(st.code))),
+    [view, groups, stocks],
+  );
   const opts: RowOpts = useMemo(() => ({ role, showOthers }), [role, showOthers]);
 
   // Render bertahap: tambah PAGE kartu saat sentinel terlihat.
@@ -119,13 +133,13 @@ export default function App() {
     const io = new IntersectionObserver((es) => es[0].isIntersecting && setLimit((l) => l + PAGE), { rootMargin: "600px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [groups.length, limit]);
+  }, [itemIds.length, limit]);
 
   // Gulir ke grup target setelah render.
   useEffect(() => {
     const id = scrollTarget.current;
     if (!id || !ix) return;
-    const i = groups.findIndex((g) => g.id === id);
+    const i = itemIds.indexOf(id);
     if (i < 0) return;
     if (i >= limit) {
       setLimit(i + PAGE);
@@ -139,7 +153,7 @@ export default function App() {
       const far = Math.abs(el.getBoundingClientRect().top) > 2500;
       el.scrollIntoView({ behavior: far ? "auto" : "smooth", block: "start" });
     });
-  }, [groups, limit, ix, open]);
+  }, [itemIds, limit, ix, open]);
 
   const flash = useCallback((m: string) => {
     setToast(m);
@@ -158,25 +172,43 @@ export default function App() {
   const jumpToGroup = useCallback(
     (gid: string) => {
       if (!ix) return;
-      if (!groups.some((g) => g.id === gid)) {
+      if (view !== "groups" || !groups.some((g) => g.id === gid)) {
         setQ("");
         setRole("all");
       }
+      setView("groups");
       setOpen((s) => new Set(s).add(gid));
       scrollTarget.current = gid;
       setDiffOpen(false);
     },
-    [ix, groups],
+    [ix, groups, view],
+  );
+
+  const jumpToStockCard = useCallback(
+    (code: string) => {
+      if (!ix?.stock.has(code)) return flash(`${code} tidak ada di laporan periode ini`);
+      const id = stockCardId(code);
+      if (view !== "stocks" || !stocks.some((st) => st.code === code)) {
+        setQ("");
+        setRole("all");
+      }
+      setView("stocks");
+      setOpen((s) => new Set(s).add(id));
+      scrollTarget.current = id;
+      setDiffOpen(false);
+    },
+    [ix, stocks, view, flash],
   );
 
   const jumpToStock = useCallback(
     (code: string) => {
+      if (view === "stocks") return jumpToStockCard(code);
       const st = ix?.stock.get(code);
       if (!st) return flash(`${code} tidak ada di laporan periode ini`);
       if (!st.group) return flash(`${code} tidak memiliki pemegang berlabel pengendali/afiliasi`);
       jumpToGroup(st.group);
     },
-    [ix, jumpToGroup, flash],
+    [ix, view, jumpToGroup, jumpToStockCard, flash],
   );
 
   const jumpFromNode = useCallback(
@@ -203,6 +235,7 @@ export default function App() {
     setQ("");
     setRole("all");
     setSort("stocks");
+    setSsort("code");
     setShowOthers(false);
   };
 
@@ -211,7 +244,9 @@ export default function App() {
     setBannerHidden(true);
   };
 
-  const filtered = q !== "" || role !== "all" || sort !== "stocks" || showOthers;
+  const filtered = q !== "" || role !== "all" || (view === "groups" ? sort !== "stocks" || showOthers : ssort !== "code");
+  const openHere = itemIds.filter((id) => open.has(id)).length;
+  const closeHere = () => setOpen((s) => new Set([...s].filter((id) => !itemIds.includes(id))));
   const meta = index?.periods.find((p) => p.period === period);
   const s = changes?.diff.summary;
 
@@ -264,6 +299,17 @@ export default function App() {
           {q && <button className="clear" onClick={() => setQ("")} aria-label="Hapus pencarian">✕</button>}
         </div>
         <div className="filters">
+          <div className="field">
+            <span className="caps">Tampilan</span>
+            <div className="segs" role="group" aria-label="Tampilan">
+              <button className={view === "groups" ? "seg on" : "seg"} onClick={() => setView("groups")} aria-pressed={view === "groups"}>
+                Grup
+              </button>
+              <button className={view === "stocks" ? "seg on" : "seg"} onClick={() => setView("stocks")} aria-pressed={view === "stocks"}>
+                Saham
+              </button>
+            </div>
+          </div>
           <label className="field">
             <span className="caps">Jenis pemegang</span>
             <select value={role} onChange={(e) => setRole(e.target.value as RoleFilter)}>
@@ -275,38 +321,76 @@ export default function App() {
           </label>
           <label className="field">
             <span className="caps">Urutkan</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-              <option value="stocks">Jumlah saham terbanyak</option>
-              <option value="holders">Jumlah pemegang terbanyak</option>
-              <option value="pct">% gabungan tertinggi</option>
-              <option value="name">Nama grup (A–Z)</option>
-            </select>
+            {view === "groups" ? (
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                <option value="stocks">Jumlah saham terbanyak</option>
+                <option value="holders">Jumlah pemegang terbanyak</option>
+                <option value="pct">% gabungan tertinggi</option>
+                <option value="name">Nama grup (A–Z)</option>
+              </select>
+            ) : (
+              <select value={ssort} onChange={(e) => setSsort(e.target.value as StockSortKey)}>
+                <option value="code">Kode saham (A–Z)</option>
+                <option value="ctrl">% pengendali tertinggi</option>
+                <option value="labeled">% berlabel tertinggi</option>
+                <option value="holders">Jumlah pemegang terbanyak</option>
+                {changes && <option value="changed">Berubah bulan ini dulu</option>}
+              </select>
+            )}
           </label>
-          <label className="switch" title="Tampilkan juga pemegang >1% yang tidak berlabel pengendali/afiliasi">
+          {view === "groups" && <label className="switch" title="Tampilkan juga pemegang >1% yang tidak berlabel pengendali/afiliasi">
             <input type="checkbox" checked={showOthers} onChange={(e) => setShowOthers(e.target.checked)} />
             <span className="switch-track" aria-hidden />
             Tampilkan non-afiliasi
-          </label>
+          </label>}
         </div>
       </div>
 
       <div className="results-bar">
         <span>
-          <b>{groups.length}</b> <span className="muted">grup ditemukan</span>
+          <b>{itemIds.length}</b> <span className="muted">{view === "groups" ? "grup" : "saham"} ditemukan</span>
         </span>
         {filtered && (
           <button className="link-btn" onClick={reset}>Hapus semua filter</button>
         )}
         <span className="spacer" />
-        {open.size > 0 && (
-          <button className="link-btn" onClick={() => setOpen(new Set())}>Tutup {open.size} grup yang terbuka</button>
+        {openHere > 0 && (
+          <button className="link-btn" onClick={closeHere}>
+            Tutup {openHere} {view === "groups" ? "grup" : "saham"} yang terbuka
+          </button>
         )}
       </div>
 
       <main className="groups">
         {error && <div className="empty error">Gagal memuat data: {error}</div>}
         {!error && loading && <div className="empty">Memuat data…</div>}
-        {!error && !loading && ix && (
+        {!error && !loading && ix && view === "stocks" && (
+          <>
+            <div className="slegend muted small" aria-hidden>
+              <span>Bar komposisi:</span>
+              <span><i className="comp-key comp-ctrl" />Pengendali</span>
+              <span><i className="comp-key comp-aff" />Terafiliasi</span>
+              <span><i className="comp-key comp-other" />Pemegang &gt;1% lain</span>
+              <span><i className="comp-key comp-rest" />Publik / &lt;1%</span>
+            </div>
+            {stocks.slice(0, limit).map((st) => (
+              <StockCard
+                key={st.code}
+                ix={ix}
+                code={st.code}
+                open={open.has(stockCardId(st.code))}
+                onToggle={toggle}
+                changes={changes}
+                dark={dark}
+                onOpenGroup={jumpToGroup}
+                onJumpStock={jumpToStockCard}
+              />
+            ))}
+            {stocks.length > limit && <div ref={sentinel} className="sentinel">Memuat lebih banyak…</div>}
+            {!stocks.length && <div className="empty">Tidak ada saham yang cocok.</div>}
+          </>
+        )}
+        {!error && !loading && ix && view === "groups" && (
           <>
             {groups.slice(0, limit).map((g) => (
               <GroupCard
@@ -375,6 +459,9 @@ export default function App() {
             <li><span className="badge tag">Kustodian</span> = akun kustodian/nominee; ditampilkan, tetapi tidak dipakai menyambungkan grup.</li>
             <li><b>Graph:</b> garis merah solid = pengendali, garis emas putus-putus = terafiliasi, garis titik abu = pemegang tersebut juga emiten di grup.
               Arahkan kursor ke baris tabel untuk menyorot node. Klik 2× node untuk berpindah ke grup lain yang terhubung.</li>
+            <li><b>Tampilan Saham</b> = satu baris per kode saham: pemegang utama, bar komposisi (merah pengendali, emas terafiliasi, abu
+              pemegang &gt;1% lain, sisanya publik/&lt;1%), jumlah pemegang, dan grupnya. Buka baris untuk melihat semua pemegang &gt;1% dan graph
+              saham itu beserta saham lain milik pemegang berlabelnya.</li>
             <li><b>Δ label / baru / keluar</b> = perubahan dibanding periode sebelumnya.</li>
             <li>Kolom label baru tersedia sejak laporan Oktober 2026.</li>
           </ul>
