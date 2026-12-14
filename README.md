@@ -37,9 +37,8 @@ Fitur halaman Afiliasi:
 - Pencarian grup / pemegang (termasuk varian nama) / kode & nama saham; kode saham persis diletakkan paling atas.
   Filter peran pemegang dan urutan.
 - **Halaman grup** (`#g=g-bren`): ringkasan, tombol Salin tautan dan Unduh CSV (pemisah `;`, desimal koma), graph
-  "Siapa memegang siapa" berlapis atas-bawah (pengendali di atas, % di garis, garis penuh = pengendali,
-  putus-putus = terafiliasi, titik-titik = belum berlabel ≥5%; pemegang yang juga emiten di grup digabung ke
-  kotak sahamnya), dan kartu rincian per emiten (bar bertumpuk, asal Lokal/Asing, status, label baru, pemegang
+  "Siapa memegang siapa" (network bebas; garis penuh = pengendali, putus-putus = terafiliasi, titik-titik =
+  belum berlabel ≥5%; pemegang yang juga emiten di grup digabung ke kotak sahamnya), dan kartu rincian per emiten (bar bertumpuk, asal Lokal/Asing, status, label baru, pemegang
   lain di bawah 5% bisa dibuka). Di ponsel ada tab Tabel | Peta. Klik 2× kotak di graph untuk pindah grup.
 - **Belum berlabel**: pemegang tanpa status pengendali/afiliasi dengan porsi ≥5% tetap tampil dan diberi
   peringatan, karena label di laporan bisa tertinggal.

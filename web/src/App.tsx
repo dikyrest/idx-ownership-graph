@@ -503,9 +503,9 @@ export default function App() {
             <div><span className="badge role-other">Belum berlabel</span> Tidak ada status di laporan. Pemegang 5% ke atas tetap tampil (garis titik-titik), karena label bisa tertinggal dari kondisi terkini.</div>
           </div>
           <ul>
-            <li><b>Graph</b> dibaca dari atas ke bawah: pemegang di atas, saham yang dipegangnya di bawah, angka di garis = porsi kepemilikan.
-              Pemegang yang juga emiten di grup yang sama digabung ke kotak sahamnya, sehingga rantai seperti Prajogo Pangestu → BRPT → BREN terlihat.
-              Klik 2× kotak untuk berpindah ke grup lain yang terhubung.</li>
+            <li><b>Graph:</b> kotak gelap = saham, titik = pemegang (merah pengendali, emas terafiliasi, abu belum berlabel ≥5%).
+              Garis lebih tebal = porsi lebih besar; arahkan kursor ke garis untuk melihat persentasenya. Pemegang yang juga emiten
+              di grup yang sama digabung ke kotak sahamnya. Klik 2× node untuk berpindah ke grup lain yang terhubung.</li>
             <li><b>Bar rincian</b> = merah pengendali, emas terafiliasi, abu belum berlabel, sisanya tidak tercantum di laporan (publik/&lt;1%).</li>
             <li><b>Rekening kustodian</b> ditampilkan, tetapi tidak dipakai menyambungkan grup.</li>
             <li><b>Per saham</b> = satu baris per kode saham beserta pemegang utama dan grupnya.</li>

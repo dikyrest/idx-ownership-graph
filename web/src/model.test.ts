@@ -8,7 +8,6 @@ import {
 import {
   groupCsv, groupGraph, groupLabelChanges, groupName, nodeForHolder, shortStockName, stockDetail, stockGraphElements, stockNote, titleCase,
 } from "./group";
-import { layered } from "./layout";
 import type { DiffData, PeriodData } from "./types";
 import { buildHash, parseHash } from "./urlState";
 
@@ -109,22 +108,6 @@ describe("graph grup", () => {
     expect(edges.map((e) => `${e.data.source}>${e.data.target}`).sort()).toEqual(["h:budi>s:AAAA", "h:budi>s:BBBB", "h:induk>s:AAAA", "s:AAAA>s:BBBB"]);
     expect(edges.find((e) => e.data.source === "s:AAAA")!.data.plabel).toBe("70,00%");
     expect(nodeForHolder(ix, gA, "alpha")).toBe("s:AAAA");
-  });
-  it("tata letak berlapis: induk di atas, saham yang dipegang di bawahnya", () => {
-    const els = groupGraph(ix, gA);
-    const nodes = els.filter((e) => !("source" in e.data)).map((e) => e.data as { id: string; kind: "stock" | "holder"; role?: string });
-    const edges = els.filter((e) => "source" in e.data).map((e) => e.data as { source: string; target: string });
-    const pos = layered(nodes, edges);
-    const y = (id: string) => pos.get(id)!.y;
-    expect(y("h:induk")).toBeLessThan(y("s:AAAA"));
-    expect(y("s:AAAA")).toBeLessThan(y("s:BBBB"));
-  });
-  it("tata letak tahan siklus kepemilikan silang", () => {
-    const pos = layered(
-      [{ id: "a", kind: "stock" }, { id: "b", kind: "stock" }],
-      [{ source: "a", target: "b" }, { source: "b", target: "a" }],
-    );
-    expect(pos.size).toBe(2);
   });
 });
 

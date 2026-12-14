@@ -181,7 +181,7 @@ export function holdingEdge(source: string, h: Holding, holderName: string): Gra
   return {
     data: {
       id: `e:${h.stock}|${h.holder}`, source, target: stockNodeId(h.stock), kind: "holding", role: h.role ?? "other",
-      pct: h.pct, plabel: fmtPct(h.pct), width: 1.6, title: `${holderName} → ${h.stock}: ${fmtPct(h.pct)}`,
+      pct: h.pct, plabel: fmtPct(h.pct), width: 1 + Math.sqrt(h.pct) * 0.55, title: `${holderName} → ${h.stock}: ${fmtPct(h.pct)}`,
     },
   };
 }
