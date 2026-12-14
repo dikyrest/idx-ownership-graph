@@ -504,7 +504,7 @@ export default function App() {
           </div>
           <ul>
             <li><b>Graph:</b> kotak gelap = saham, titik = pemegang (merah pengendali, emas terafiliasi, abu belum berlabel ≥5%).
-              Garis lebih tebal = porsi lebih besar; arahkan kursor ke garis untuk melihat persentasenya. Pemegang yang juga emiten
+              Angka di garis = porsi kepemilikan; garis lebih tebal = porsi lebih besar. Pemegang yang juga emiten
               di grup yang sama digabung ke kotak sahamnya. Klik 2× node untuk berpindah ke grup lain yang terhubung.</li>
             <li><b>Bar rincian</b> = merah pengendali, emas terafiliasi, abu belum berlabel, sisanya tidak tercantum di laporan (publik/&lt;1%).</li>
             <li><b>Rekening kustodian</b> ditampilkan, tetapi tidak dipakai menyambungkan grup.</li>
