@@ -2,9 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  filterGroups, filterStocks, fmtDelta, fmtPct, graphElements, groupHasLabelChanges, groupRole, holderSections,
-  indexChanges, indexPeriod, stockGraphElements, stockSections, summarizeStock, ungroupedStock,
+  filterGroups, filterStocks, fmtDelta, fmtPct, groupHasLabelChanges,
+  indexChanges, indexPeriod, summarizeStock, ungroupedStock,
 } from "./model";
+import {
+  groupCsv, groupGraph, groupLabelChanges, groupName, nodeForHolder, shortStockName, stockDetail, stockGraphElements, stockNote, titleCase,
+} from "./group";
+import { layered } from "./layout";
 import type { DiffData, PeriodData } from "./types";
 import { buildHash, parseHash } from "./urlState";
 
@@ -67,40 +71,60 @@ describe("filterGroups", () => {
   });
 });
 
-describe("baris tabel", () => {
-  it("stockSections: urutan grup, baris berlabel saja kecuali showOthers", () => {
-    const secs = stockSections(ix, gA, { role: "all", showOthers: false });
-    expect(secs.map((s) => s.stock.code)).toEqual(["BBBB", "AAAA"]);
-    expect(secs[1].rows.map((r) => r.holder)).toEqual(["induk", "budi"]);
-    expect(secs[1].labeledCount).toBe(2);
-    const withOthers = stockSections(ix, gA, { role: "all", showOthers: true });
-    expect(withOthers[1].rows.map((r) => r.holder)).toEqual(["induk", "budi", "publik"]);
+describe("halaman grup", () => {
+  it("nama: pengendali saham terbanyak, utamakan yang bukan emiten di grup", () => {
+    expect(groupName(ix, gA)).toEqual({ name: "Budi", others: 2 });
+    expect(groupName(ix, ix.group.get("g-cccc")!)).toEqual({ name: "Zed", others: 0 });
   });
-  it("stockSections: filter peran", () => {
-    const aff = stockSections(ix, gA, { role: "affiliate", showOthers: true });
-    expect(aff.flatMap((s) => s.rows.map((r) => `${r.stock}:${r.holder}`))).toEqual(["BBBB:budi"]);
-    const both = stockSections(ix, gA, { role: "both", showOthers: false });
-    expect(both.flatMap((s) => s.rows.map((r) => r.holder))).toEqual(["budi", "budi"]);
+  it("title case nama", () => {
+    expect(titleCase("PT BARITO PACIFIC TBK")).toBe("PT Barito Pacific Tbk");
+    expect(titleCase("BOS LTD S/A ANBO HOLDINGS LIMITED")).toBe("Bos Ltd S/A Anbo Holdings Limited");
+    expect(titleCase("PT Sudah Campuran")).toBe("PT Sudah Campuran");
+    expect(shortStockName("BARITO PACIFIC Tbk")).toBe("Barito Pacific");
   });
-  it("holderSections: pengendali dulu, lalu keduanya", () => {
-    const secs = holderSections(ix, gA, { role: "all", showOthers: false });
-    expect(secs.map((s) => [s.holder.id, s.role])).toEqual([["alpha", "controller"], ["induk", "controller"], ["budi", "both"]]);
-    expect(secs[2].rows.map((r) => r.stock)).toEqual(["AAAA", "BBBB"]);
-    expect(groupRole(gA, "publik")).toBeNull();
+  it("rincian: berlabel + tanpa label ≥5% tampil, sisanya di bawah", () => {
+    const d = stockDetail(ix, "AAAA", null);
+    expect(d.rows.map((r) => [r.h.holder, r.status])).toEqual([["induk", "controller"], ["budi", "controller"]]);
+    expect(d.minor.map((r) => r.h.holder)).toEqual(["publik"]);
+    expect(stockNote(d)).toEqual({ warn: false, text: "Pemegang berlabel menguasai 65,00%." });
+    const dd = stockDetail(ix, "DDDD", null);
+    expect(dd.rows.map((r) => r.status)).toEqual(["unlabeled"]);
+    expect(stockNote(dd)).toEqual({ warn: true, text: "Satu pemegang di atas 5% belum berlabel, total 9,00%." });
+  });
+  it("CSV memakai ; dan desimal koma", () => {
+    const csv = groupCsv(ix, gA, "2026-11");
+    expect(csv.startsWith("\ufeffPeriode;Grup;Kode")).toBe(true);
+    const lines = csv.trimEnd().split("\r\n");
+    expect(lines).toHaveLength(1 + 5);
+    expect(lines.some((l) => l.includes(";70,00;"))).toBe(true);
   });
 });
 
-describe("graphElements", () => {
-  it("node saham/pemegang, edge kepemilikan, dan edge emiten", () => {
-    const els = graphElements(ix, gA, { role: "all", showOthers: false });
+describe("graph grup", () => {
+  it("pemegang yang juga emiten digabung ke node sahamnya", () => {
+    const els = groupGraph(ix, gA);
     const nodes = els.filter((e) => !("source" in e.data)).map((e) => e.data.id);
-    const edges = els.filter((e) => "source" in e.data);
-    expect(nodes.sort()).toEqual(["h:alpha", "h:budi", "h:induk", "s:AAAA", "s:BBBB"]);
-    expect(edges.filter((e) => e.data.kind === "holding")).toHaveLength(4);
-    const issuer = edges.find((e) => e.data.kind === "issuer")!;
-    expect([issuer.data.id, (issuer.data as { source: string }).source]).toEqual(["i:AAAA|alpha", "s:AAAA"]);
-    const budi = els.find((e) => e.data.id === "h:budi")!;
-    expect((budi.data as { role: string }).role).toBe("both");
+    const edges = els.filter((e) => "source" in e.data) as { data: { source: string; target: string; plabel?: string } }[];
+    expect(nodes.sort()).toEqual(["h:budi", "h:induk", "s:AAAA", "s:BBBB"]);
+    expect(edges.map((e) => `${e.data.source}>${e.data.target}`).sort()).toEqual(["h:budi>s:AAAA", "h:budi>s:BBBB", "h:induk>s:AAAA", "s:AAAA>s:BBBB"]);
+    expect(edges.find((e) => e.data.source === "s:AAAA")!.data.plabel).toBe("70,00%");
+    expect(nodeForHolder(ix, gA, "alpha")).toBe("s:AAAA");
+  });
+  it("tata letak berlapis: induk di atas, saham yang dipegang di bawahnya", () => {
+    const els = groupGraph(ix, gA);
+    const nodes = els.filter((e) => !("source" in e.data)).map((e) => e.data as { id: string; kind: "stock" | "holder"; role?: string });
+    const edges = els.filter((e) => "source" in e.data).map((e) => e.data as { source: string; target: string });
+    const pos = layered(nodes, edges);
+    const y = (id: string) => pos.get(id)!.y;
+    expect(y("h:induk")).toBeLessThan(y("s:AAAA"));
+    expect(y("s:AAAA")).toBeLessThan(y("s:BBBB"));
+  });
+  it("tata letak tahan siklus kepemilikan silang", () => {
+    const pos = layered(
+      [{ id: "a", kind: "stock" }, { id: "b", kind: "stock" }],
+      [{ source: "a", target: "b" }, { source: "b", target: "a" }],
+    );
+    expect(pos.size).toBe(2);
   });
 });
 
@@ -149,6 +173,7 @@ describe("tampilan per saham", () => {
     const els = stockGraphElements(ix, "AAAA");
     const nodes = els.filter((e) => !("source" in e.data)).map((e) => e.data.id).sort();
     expect(nodes).toEqual(["h:budi", "h:induk", "h:publik", "s:AAAA", "s:BBBB"]);
+    expect(groupLabelChanges(ix, gA, null)).toBe(0);
     const budi = els.find((e) => e.data.id === "h:budi")!;
     expect((budi.data as { role: string }).role).toBe("both");
   });
@@ -161,9 +186,11 @@ describe("format & URL", () => {
     expect(fmtDelta(-0.25)).toBe("−0,25");
   });
   it("hash URL bolak-balik", () => {
-    const s = { p: "2026-11", q: "pt induk", role: "both" as const, sort: "name" as const, view: "stocks" as const, ssort: "ctrl" as const, others: true, open: ["g-a", "g-b"] };
+    const s = { p: "2026-11", g: "g-a", q: "pt induk", role: "both" as const, sort: "name" as const, view: "stocks" as const, ssort: "ctrl" as const, single: true, open: ["s-aaaa", "s-bbbb"] };
     expect(parseHash(buildHash(s))).toEqual(s);
-    expect(buildHash({ p: null, q: "", role: "all", sort: "stocks", view: "groups", ssort: "code", others: false, open: [] })).toBe("");
+    expect(buildHash({ p: null, g: null, q: "", role: "all", sort: "stocks", view: "groups", ssort: "code", single: false, open: [] })).toBe("");
+    // Tautan lama membuka halaman grup.
+    expect(parseHash("#open=g-panr").g).toBe("g-panr");
     expect(parseHash("#role=hack&sort=x").role).toBe("all");
   });
 });
@@ -174,8 +201,7 @@ describe.skipIf(!existsSync(real))("data asli Oktober 2026", () => {
     const rix = indexPeriod(JSON.parse(readFileSync(real, "utf-8")));
     const [g] = filterGroups(rix, { q: "PANR", role: "all", sort: "stocks" });
     expect(g.title).toBe("PT PANORAMA SENTRAWISATA TBK, PT PANORAMA TIRTA ANUGERAH");
-    const secs = stockSections(rix, g, { role: "all", showOthers: false });
-    expect(secs.map((s) => [s.stock.code, s.labeledPct, s.rows.length])).toEqual([["PANR", 84.86, 8], ["PDES", 81.79, 5]]);
-    expect(holderSections(rix, g, { role: "all", showOthers: false })).toHaveLength(9);
+    expect(g.stocks.map((s) => [s.code, s.labeled_pct])).toEqual([["PANR", 84.86], ["PDES", 81.79]]);
+    expect(g.holder_count).toBe(9);
   });
 });

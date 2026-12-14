@@ -1,11 +1,13 @@
 import cytoscape, { type Core, type ElementDefinition, type StylesheetJson } from "cytoscape";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { crossingEdges, extent, layered, spreadEndpoints, type LEdge, type LNode } from "../layout";
 import type { GraphEdge, GraphNode } from "../model";
 
 interface Props {
-  /** Elemen graph dari graphElements() atau stockGraphElements(). */
+  /** Elemen graph dari groupGraph() atau stockGraphElements(). */
   graph: (GraphNode | GraphEdge)[];
-  showOthers: boolean;
+  /** Teks legenda untuk garis titik-titik. */
+  otherLabel?: string;
   /** Teks petunjuk klik 2× di legenda. */
   jumpHint?: string;
   dark: boolean;
@@ -17,14 +19,14 @@ interface Props {
 // Selaras dengan variabel CSS di styles.css (palet merah–abu–emas).
 const PALETTE = {
   light: {
-    stock: "#3b414b", stockText: "#ffffff", controller: "#b8141f", affiliate: "#c9971c",
-    other: "#b7bcc4", label: "#262a30", labelBg: "#f7f8fa", ctrlEdge: "#d2545b", affEdge: "#d6b257",
-    otherEdge: "#cfd3d9", issuerEdge: "#8a9099",
+    bg: "#ffffff", text: "#1f2329", muted: "#646b75", stockLine: "#3b414b",
+    controller: "#b8141f", ctrlText: "#ffffff", affiliate: "#f4e1a6", affText: "#5e4406", affLine: "#b8860b",
+    otherLine: "#8a9099", hl: "#b8141f",
   },
   dark: {
-    stock: "#c9ced6", stockText: "#15171a", controller: "#f0646a", affiliate: "#d9a838",
-    other: "#5c626b", label: "#dde0e5", labelBg: "#17191c", ctrlEdge: "#c8555b", affEdge: "#a8873a",
-    otherEdge: "#474c54", issuerEdge: "#8a9099",
+    bg: "#1b1d21", text: "#e4e6ea", muted: "#959ba4", stockLine: "#c9ced6",
+    controller: "#e5484d", ctrlText: "#1b0507", affiliate: "#5a4718", affText: "#f3dfa2", affLine: "#d9a838",
+    otherLine: "#8a9099", hl: "#f0646a",
   },
 };
 
@@ -34,61 +36,60 @@ function stylesheet(dark: boolean): StylesheetJson {
     {
       selector: "node",
       style: {
-        label: "data(label)", "font-size": 9, color: c.label, "text-wrap": "wrap", "text-max-width": "96px",
-        "text-valign": "bottom", "text-margin-y": 4, "font-family": "Inter, system-ui, sans-serif",
-        "text-background-color": c.labelBg, "text-background-opacity": 0.75, "text-background-padding": "1px",
-        // Label pemegang disembunyikan hanya bila benar-benar terlalu kecil; kode saham selalu tampil.
-        "min-zoomed-font-size": 4,
+        shape: "round-rectangle", width: "data(w)", height: "data(h)", label: "data(label)",
+        "text-wrap": "wrap", "text-max-width": "152px", "text-valign": "center", "text-halign": "center",
+        "font-family": "Inter, system-ui, sans-serif", "font-size": 11, "line-height": 1.25, color: c.text,
+        "background-color": c.bg, "border-width": 1.5, "border-color": c.stockLine, "min-zoomed-font-size": 5,
+        "z-index-compare": "manual", "z-index": 10,
       },
     },
+    { selector: 'node[kind="stock"]', style: { "font-weight": 600, "z-index": 10 } },
+    { selector: "node[?focus]", style: { "border-width": 3, "border-color": c.controller } },
     {
-      selector: 'node[kind="stock"]',
-      style: {
-        shape: "round-rectangle", "background-color": c.stock, color: c.stockText, "text-valign": "center",
-        "text-margin-y": 0, "font-size": 10, "font-weight": "bold", "text-background-opacity": 0,
-        "min-zoomed-font-size": 0,
-        width: (n: cytoscape.NodeSingular) => Math.max(44, String(n.data("label")).length * 8 + 18),
-        height: 24, "z-index": 10,
-      },
+      selector: 'node[role="controller"], node[role="both"]',
+      style: { "background-color": c.controller, "border-color": c.controller, color: c.ctrlText, "font-weight": 600 },
     },
-    { selector: 'node[kind="holder"]', style: { width: 22, height: 22, "background-color": c.affiliate } },
-    { selector: 'node[role="controller"]', style: { "background-color": c.controller, width: 26, height: 26 } },
+    { selector: 'node[role="both"]', style: { "border-color": c.affLine, "border-width": 3 } },
     {
-      selector: 'node[role="both"]',
-      style: { "background-color": c.controller, "border-width": 4, "border-color": c.affiliate, width: 26, height: 26 },
+      selector: 'node[role="affiliate"]',
+      style: { "background-color": c.affiliate, "border-color": c.affiliate, color: c.affText, "font-weight": 600 },
     },
-    { selector: 'node[role="other"]', style: { "background-color": c.other, width: 16, height: 16, color: c.other } },
-    { selector: "node[?custodian]", style: { "border-width": 2, "border-style": "dashed", "border-color": c.issuerEdge } },
+    { selector: 'node[role="other"]', style: { "border-style": "dashed", "border-color": c.otherLine, "border-width": 1.2 } },
+    { selector: "node[?custodian]", style: { "font-style": "italic" } },
     {
       selector: "edge",
-      style: { width: "data(width)", "curve-style": "bezier", "line-color": c.affEdge, "line-style": "dashed", opacity: 0.9 },
+      style: {
+        // Belokan dekat node tujuan: garis lintas-lapis turun lurus dari sumber dulu.
+        width: 1.6, "curve-style": "taxi", "taxi-direction": "downward", "taxi-turn": -44, "taxi-turn-min-distance": 6,
+        "target-endpoint": "data(tend)",
+        "line-color": c.controller, "target-arrow-color": c.controller, "target-arrow-shape": "triangle", "arrow-scale": 0.8,
+        "target-label": "data(plabel)", "target-text-offset": 26, "font-size": 10.5, "font-weight": 600, color: c.text,
+        "text-background-color": c.bg, "text-background-opacity": 1, "text-background-padding": "2px",
+        "min-zoomed-font-size": 6, "z-index-compare": "manual", "z-index": 1,
+      },
     },
-    { selector: 'edge[role="controller"]', style: { "line-color": c.ctrlEdge, "line-style": "solid" } },
-    { selector: 'edge[role="other"]', style: { "line-color": c.otherEdge, "line-style": "dotted" } },
+    { selector: "edge.over", style: { "z-index": 20 } },
     {
-      selector: 'edge[kind="issuer"]',
-      style: { "line-color": c.issuerEdge, "line-style": "dotted", width: 1.5, "target-arrow-shape": "none", opacity: 0.8 },
+      // Garis dari samping: label di dekat pemegang supaya tidak bertumpuk di node tujuan.
+      selector: "edge.side",
+      style: {
+        "taxi-direction": "horizontal", "taxi-turn": -34, "taxi-turn-min-distance": 8,
+        "target-label": "", "source-label": "data(plabel)", "source-text-offset": 30,
+      },
+    },
+    { selector: 'edge[role="affiliate"]', style: { "line-color": c.affLine, "target-arrow-color": c.affLine, "line-style": "dashed" } },
+    {
+      selector: 'edge[role="other"]',
+      style: { "line-color": c.otherLine, "target-arrow-color": c.otherLine, "line-style": "dotted", width: 1.4 },
     },
     { selector: ".faded", style: { opacity: 0.15 } },
-    { selector: "node.hl", style: { "overlay-color": c.controller, "overlay-opacity": 0.12, "overlay-padding": 6 } },
+    { selector: "node.hl", style: { "overlay-color": c.hl, "overlay-opacity": 0.14, "overlay-padding": 6 } },
   ];
 }
 
-/** Posisi awal deterministik: saham di tengah, pemegang melingkar di luar. */
-function seedPositions(els: ElementDefinition[]) {
-  const nodes = els.filter((e) => !("source" in e.data));
-  const stocks = nodes.filter((n) => n.data.kind === "stock");
-  const holders = nodes.filter((n) => n.data.kind !== "stock");
-  const place = (arr: ElementDefinition[], r: number) =>
-    arr.forEach((n, i) => {
-      const a = (2 * Math.PI * i) / Math.max(1, arr.length) - Math.PI / 2;
-      n.position = { x: r * Math.cos(a), y: r * Math.sin(a) };
-    });
-  place(stocks, stocks.length > 1 ? 60 + stocks.length * 12 : 0);
-  place(holders, 160 + holders.length * 4);
-}
+const PAD = 24;
 
-export default function GroupGraph({ graph, showOthers, jumpHint = "Klik 2× untuk berpindah", dark, highlight, onHover, onJump }: Props) {
+export default function GroupGraph({ graph, otherLabel = "Belum berlabel, 5% ke atas", jumpHint = "Klik 2× untuk berpindah", dark, highlight, onHover, onJump }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -96,27 +97,53 @@ export default function GroupGraph({ graph, showOthers, jumpHint = "Klik 2× unt
   const cb = useRef({ onHover, onJump });
   cb.current = { onHover, onJump };
 
-  const elements = useMemo(() => {
-    // Salin supaya posisi awal tidak menempel ke objek milik pemanggil.
-    const els = graph.map((e) => ({ data: { ...e.data } })) as unknown as ElementDefinition[];
-    seedPositions(els);
-    return els;
+  const [cw, setCw] = useState(0);
+  useLayoutEffect(() => setCw(wrapRef.current?.clientWidth ?? 0), []);
+
+  const { elements, ext, hasOther, hasAff } = useMemo(() => {
+    const nodes = graph.filter((e) => !("source" in e.data)) as GraphNode[];
+    const edges = graph.filter((e) => "source" in e.data) as GraphEdge[];
+    const ln: LNode[] = nodes.map((n) => ({ id: n.data.id, kind: n.data.kind, role: n.data.role, w: n.data.w, h: n.data.h }));
+    const le: LEdge[] = edges.map((e) => ({ source: e.data.source, target: e.data.target, pct: e.data.pct }));
+    const pos = layered(ln, le);
+    const sideIds = new Set([...pos].filter(([, p]) => p.side).map(([id]) => id));
+    const ends = spreadEndpoints(ln, le, pos);
+    const over = crossingEdges(ln, le, pos);
+    // Salin supaya posisi tidak menempel ke objek milik pemanggil.
+    const els: ElementDefinition[] = [
+      ...nodes.map((n) => ({ data: { ...n.data }, position: { ...(pos.get(n.data.id) ?? { x: 0, y: 0 }) } })),
+      ...edges.map((e, i) => {
+        const end = ends.get(i);
+        return {
+          data: { ...e.data, tend: end ? `${Math.round(end.x)}px ${Math.round(end.y)}px` : "outside-to-node" },
+          classes: [sideIds.has(e.data.source) && "side", over.has(i) && "over"].filter(Boolean).join(" "),
+        };
+      }),
+    ] as ElementDefinition[];
+    return {
+      elements: els,
+      ext: extent(ln, pos),
+      hasOther: edges.some((e) => e.data.role === "other"),
+      hasAff: edges.some((e) => e.data.role === "affiliate"),
+    };
   }, [graph]);
+
+  // Tinggi kanvas mengikuti graph pada skala yang muat di lebar kontainer (maks. 1,1×), dibatasi.
+  const scale = cw && ext.w ? Math.min(1.1, (cw - PAD * 2) / ext.w) : 1;
+  const height = Math.round(Math.min(720, Math.max(260, ext.h * scale + PAD * 2 + 40)));
 
   useEffect(() => {
     const cy = cytoscape({
       container: boxRef.current,
       elements,
       style: stylesheet(dark),
-      layout: {
-        name: "cose", animate: false, randomize: false, padding: 28, nodeDimensionsIncludeLabels: true,
-        // Grup besar dibuat lebih rapat supaya tidak perlu di-zoom out terlalu jauh.
-        idealEdgeLength: () => (elements.length > 60 ? 50 : 70),
-        nodeRepulsion: () => (elements.length > 60 ? 6000 : 9000),
-        gravity: 0.6, numIter: 1500,
-      } as cytoscape.LayoutOptions,
-      minZoom: 0.15, maxZoom: 3, wheelSensitivity: 0.25, boxSelectionEnabled: false,
+      layout: { name: "preset", padding: PAD, fit: true },
+      minZoom: 0.15, maxZoom: 2.5, wheelSensitivity: 0.25, boxSelectionEnabled: false, autoungrabify: false,
     });
+    if (cy.zoom() > 1.1) {
+      cy.zoom(1.1);
+      cy.center();
+    }
     cyRef.current = cy;
     const showTip = (e: cytoscape.EventObject) => {
       const p = e.renderedPosition ?? e.target.renderedPosition();
@@ -160,12 +187,26 @@ export default function GroupGraph({ graph, showOthers, jumpHint = "Klik 2× unt
     });
   }, [highlight, elements]);
 
+  const fit = () => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.fit(undefined, PAD);
+    if (cy.zoom() > 1.1) {
+      cy.zoom(1.1);
+      cy.center();
+    }
+  };
+
+  useEffect(() => {
+    cyRef.current?.resize();
+    fit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [height]);
+
   useEffect(() => {
     const onFs = () => {
-      const cy = cyRef.current;
-      if (!cy) return;
-      cy.resize();
-      cy.fit(undefined, 28);
+      cyRef.current?.resize();
+      fit();
     };
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
@@ -176,14 +217,13 @@ export default function GroupGraph({ graph, showOthers, jumpHint = "Klik 2× unt
     if (!cy) return;
     cy.zoom({ level: cy.zoom() * f, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
   };
-  const fit = () => cyRef.current?.fit(undefined, 28);
   const fullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else wrapRef.current?.requestFullscreen?.();
   };
 
   return (
-    <div className="graph" ref={wrapRef}>
+    <div className="graph" ref={wrapRef} style={{ height }}>
       <div className="graph-canvas" ref={boxRef} data-testid="graph-canvas" />
       <div className="graph-controls">
         <button onClick={() => zoom(1.25)} title="Perbesar" aria-label="Perbesar">+</button>
@@ -197,11 +237,9 @@ export default function GroupGraph({ graph, showOthers, jumpHint = "Klik 2× unt
         </div>
       )}
       <div className="graph-legend">
-        <span><i className="lg-stock" />Saham</span>
-        <span><i className="lg-dot lg-ctrl" />Pengendali</span>
-        <span><i className="lg-dot lg-aff" />Terafiliasi</span>
-        <span><i className="lg-dot lg-both" />Keduanya</span>
-        {showOthers && <span><i className="lg-dot lg-other" />Non-afiliasi</span>}
+        <span><i className="ln ln-ctrl" />Pengendali</span>
+        {hasAff && <span><i className="ln ln-aff" />Terafiliasi</span>}
+        {hasOther && <span><i className="ln ln-other" />{otherLabel}</span>}
         <span className="muted">{jumpHint}</span>
       </div>
     </div>

@@ -171,131 +171,10 @@ export function filterStocks(ix: Indexed, { q, role, sort }: StockQuery, ci: Cha
   return out;
 }
 
-/** Saham lain per pemegang yang ditampilkan di graph satu saham. */
-export const STOCK_GRAPH_LINKS = 8;
-
-/**
- * Graph untuk satu saham: saham itu, semua pemegang >1%-nya, dan untuk pemegang berlabel
- * non-kustodian, saham lain tempat ia juga berlabel (maks. STOCK_GRAPH_LINKS per pemegang).
- */
-export function stockGraphElements(ix: Indexed, code: string): (GraphNode | GraphEdge)[] {
-  const nodes: GraphNode[] = [];
-  const edges: GraphEdge[] = [];
-  const seen = new Set<string>();
-  const addStock = (c: string) => {
-    const id = stockNodeId(c);
-    if (seen.has(id)) return;
-    seen.add(id);
-    nodes.push({ data: { id, label: c, kind: "stock", title: `${c} · ${ix.stock.get(c)?.name ?? ""}` } });
-  };
-  const edge = (h: Holding) => {
-    const holder = ix.holder.get(h.holder)!;
-    edges.push({
-      data: {
-        id: `e:${h.stock}|${h.holder}`, source: holderNodeId(h.holder), target: stockNodeId(h.stock), kind: "holding",
-        role: h.role ?? "other", pct: h.pct, width: 1 + Math.sqrt(h.pct) * 0.55,
-        title: `${holder.name} → ${h.stock}: ${fmtPct(h.pct)}`,
-      },
-    });
-  };
-  addStock(code);
-  for (const h of ix.holdingsByStock.get(code) ?? []) {
-    const holder = ix.holder.get(h.holder)!;
-    const others = h.role ? (ix.stocksByHolder.get(h.holder) ?? []).filter((x) => x.stock !== code && x.role) : [];
-    const role: HolderRole | "other" = !h.role ? "other" : others.some((x) => x.role !== h.role) ? "both" : h.role;
-    nodes.push({
-      data: { id: holderNodeId(h.holder), label: holder.name, kind: "holder", role, custodian: holder.is_custodian, title: holder.name },
-    });
-    seen.add(holderNodeId(h.holder));
-    edge(h);
-    if (holder.is_custodian) continue;
-    for (const x of others.slice(0, STOCK_GRAPH_LINKS)) {
-      addStock(x.stock);
-      edge(x);
-    }
-  }
-  return [...nodes, ...edges];
-}
-
 /** Saham yang cocok persis dengan kueri tetapi tidak punya grup (tak ada pemegang berlabel). */
 export function ungroupedStock(ix: Indexed, q: string): Stock | null {
   const s = ix.stock.get(q.trim().toUpperCase());
   return s && !s.group ? s : null;
-}
-
-function holdingVisible(h: Holding, g: Group, role: RoleFilter, showOthers: boolean): boolean {
-  if (!h.role) return showOthers && role === "all";
-  if (role === "all") return true;
-  if (role === "both") return groupRole(g, h.holder) === "both";
-  return h.role === role;
-}
-
-export interface RowOpts {
-  role: RoleFilter;
-  showOthers: boolean;
-}
-
-export interface StockSection {
-  stock: Stock;
-  labeledPct: number;
-  labeledCount: number;
-  rows: Holding[];
-}
-
-export function stockSections(ix: Indexed, g: Group, { role, showOthers }: RowOpts): StockSection[] {
-  return g.stocks.map(({ code, labeled_pct }) => {
-    const all = ix.holdingsByStock.get(code) ?? [];
-    const rows = all.filter((h) => holdingVisible(h, g, role, showOthers));
-    // Berlabel dulu, lalu non-afiliasi; masing-masing urut % menurun.
-    rows.sort((a, b) => Number(!a.role) - Number(!b.role) || b.pct - a.pct);
-    return {
-      stock: ix.stock.get(code)!,
-      labeledPct: labeled_pct,
-      labeledCount: all.filter((h) => h.role).length,
-      rows,
-    };
-  });
-}
-
-export interface HolderSection {
-  holder: Holder;
-  role: HolderRole | null; // peran di grup ini; null = non-afiliasi
-  rows: Holding[];
-  maxPct: number;
-}
-
-const ROLE_ORDER: Record<string, number> = { controller: 0, both: 1, affiliate: 2, null: 3 };
-
-export function holderSections(ix: Indexed, g: Group, opts: RowOpts): HolderSection[] {
-  const byHolder = new Map<string, Holding[]>();
-  for (const { code } of g.stocks) {
-    for (const h of ix.holdingsByStock.get(code) ?? []) {
-      const r = groupRole(g, h.holder);
-      const include = r ? roleMatches(r, opts.role) : opts.showOthers && opts.role === "all";
-      if (!include) continue;
-      let arr = byHolder.get(h.holder);
-      if (!arr) byHolder.set(h.holder, (arr = []));
-      arr.push(h);
-    }
-  }
-  const out: HolderSection[] = [];
-  for (const [id, rows] of byHolder) {
-    rows.sort((a, b) => b.pct - a.pct);
-    out.push({ holder: ix.holder.get(id)!, role: groupRole(g, id), rows, maxPct: rows[0].pct });
-  }
-  out.sort(
-    (a, b) =>
-      ROLE_ORDER[String(a.role)] - ROLE_ORDER[String(b.role)] ||
-      b.maxPct - a.maxPct ||
-      a.holder.name.localeCompare(b.holder.name, "id"),
-  );
-  return out;
-}
-
-function roleMatches(r: HolderRole, f: RoleFilter): boolean {
-  if (f === "all") return true;
-  if (f === "both") return r === "both";
-  return r === f || r === "both";
 }
 
 // ---------------------------------------------------------------- graph
@@ -308,6 +187,9 @@ export interface GraphNode {
     role?: HolderRole | "other";
     custodian?: boolean;
     title: string; // teks tooltip
+    focus?: boolean; // saham utama di graph satu saham
+    w?: number; // ukuran kotak node (px)
+    h?: number;
   };
 }
 export interface GraphEdge {
@@ -318,6 +200,7 @@ export interface GraphEdge {
     kind: "holding" | "issuer";
     role?: Role | "other";
     pct?: number;
+    plabel?: string; // label persentase di garis
     width: number;
     title: string;
   };
@@ -325,67 +208,6 @@ export interface GraphEdge {
 
 export const stockNodeId = (code: string) => `s:${code}`;
 export const holderNodeId = (id: string) => `h:${id}`;
-
-export function graphElements(ix: Indexed, g: Group, opts: RowOpts): (GraphNode | GraphEdge)[] {
-  const nodes: GraphNode[] = [];
-  const edges: GraphEdge[] = [];
-  const seen = new Set<string>();
-  const codes = new Set(g.stocks.map((s) => s.code));
-  for (const { code } of g.stocks) {
-    const st = ix.stock.get(code)!;
-    nodes.push({ data: { id: stockNodeId(code), label: code, kind: "stock", title: `${code} · ${st.name}` } });
-  }
-  for (const { code } of g.stocks) {
-    for (const h of ix.holdingsByStock.get(code) ?? []) {
-      if (!holdingVisible(h, g, opts.role, opts.showOthers)) continue;
-      const hid = holderNodeId(h.holder);
-      if (!seen.has(hid)) {
-        seen.add(hid);
-        const holder = ix.holder.get(h.holder)!;
-        nodes.push({
-          data: {
-            id: hid,
-            label: holder.name,
-            kind: "holder",
-            role: groupRole(g, h.holder) ?? "other",
-            custodian: holder.is_custodian,
-            title: holder.name,
-          },
-        });
-      }
-      edges.push({
-        data: {
-          id: `e:${code}|${h.holder}`,
-          source: hid,
-          target: stockNodeId(code),
-          kind: "holding",
-          role: h.role ?? "other",
-          pct: h.pct,
-          width: 1 + Math.sqrt(h.pct) * 0.55,
-          title: `${ix.holder.get(h.holder)!.name} → ${code}: ${fmtPct(h.pct)}`,
-        },
-      });
-    }
-  }
-  // Pemegang yang juga emiten di grup yang sama: garis putus "= emiten".
-  for (const n of nodes) {
-    if (n.data.kind !== "holder") continue;
-    const holder = ix.holder.get(n.data.id.slice(2))!;
-    if (holder.issuer_code && codes.has(holder.issuer_code)) {
-      edges.push({
-        data: {
-          id: `i:${holder.issuer_code}|${holder.id}`,
-          source: stockNodeId(holder.issuer_code),
-          target: n.data.id,
-          kind: "issuer",
-          width: 1,
-          title: `${holder.name} adalah emiten ${holder.issuer_code}`,
-        },
-      });
-    }
-  }
-  return [...nodes, ...edges];
-}
 
 // ---------------------------------------------------------------- perubahan antar periode
 
@@ -450,7 +272,7 @@ export const ROLE_LABEL: Record<string, string> = {
   controller: "Pengendali",
   affiliate: "Terafiliasi",
   both: "Keduanya",
-  other: "Non-afiliasi",
+  other: "Belum berlabel",
   null: "—",
 };
 

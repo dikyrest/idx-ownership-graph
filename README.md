@@ -32,18 +32,20 @@ npm run build      # hasil statis di web/dist, bisa di-hosting di GitHub Pages /
 
 Fitur halaman Afiliasi:
 
-- Pencarian grup / pemegang (termasuk varian nama) / kode & nama saham; kode saham persis
-  diletakkan paling atas. Saham tanpa pemegang berlabel diberi penjelasan.
-- Filter peran pemegang (Pengendali / Terafiliasi / Keduanya), urutan (jumlah saham, jumlah
-  pemegang, % gabungan, nama), dan opsi menampilkan pemegang non-afiliasi.
-- Kartu grup: tabel per saham atau per pemegang dengan bar persentase; graph dengan zoom,
-  pas-layar, layar penuh, tooltip, dan sorotan dua arah antara baris tabel dan node.
-  Klik 2× node untuk berpindah ke grup lain yang terhubung (emiten yang juga pemegang, atau
-  akun kustodian).
-- Penanda perubahan dibanding bulan sebelumnya (baru, keluar, Δ%, label berubah) serta
-  banner dan modal "Perubahan" berisi rincian lengkap.
-- Pilihan periode, mode gelap, dan state di URL (`#p=2026-11&q=panr&open=g-panr`) supaya
-  tautan bisa dibagikan.
+- **Daftar grup** yang ringkas: nama grup dari satu pengendali utama (mis. "Prajogo Pangestu +3 pemegang"),
+  kode saham, dan jumlah saham. Grup berisi satu saham disembunyikan kecuali dicentang atau sedang mencari.
+- Pencarian grup / pemegang (termasuk varian nama) / kode & nama saham; kode saham persis diletakkan paling atas.
+  Filter peran pemegang dan urutan.
+- **Halaman grup** (`#g=g-bren`): ringkasan, tombol Salin tautan dan Unduh CSV (pemisah `;`, desimal koma), graph
+  "Siapa memegang siapa" berlapis atas-bawah (pengendali di atas, % di garis, garis penuh = pengendali,
+  putus-putus = terafiliasi, titik-titik = belum berlabel ≥5%; pemegang yang juga emiten di grup digabung ke
+  kotak sahamnya), dan kartu rincian per emiten (bar bertumpuk, asal Lokal/Asing, status, label baru, pemegang
+  lain di bawah 5% bisa dibuka). Di ponsel ada tab Tabel | Peta. Klik 2× kotak di graph untuk pindah grup.
+- **Belum berlabel**: pemegang tanpa status pengendali/afiliasi dengan porsi ≥5% tetap tampil dan diberi
+  peringatan, karena label di laporan bisa tertinggal.
+- Tampilan **Per saham**: satu baris per kode saham dengan pemegang utama dan bar komposisi.
+- Penanda perubahan dibanding bulan sebelumnya dan modal "Perubahan" berisi rincian lengkap.
+- Pilihan periode, mode gelap, dan state di URL supaya tautan bisa dibagikan.
 
 ### Deploy (GitHub Pages)
 

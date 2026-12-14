@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { fmtDelta, fmtPct, fmtPeriod, ROLE_LABEL, round2, type Indexed } from "../model";
 import type { DiffData } from "../types";
 import Modal from "./Modal";
-import { RoleBadge } from "./GroupTable";
+import { RoleBadge } from "./Badges";
 
 type Tab = "role" | "added" | "removed" | "pct" | "stocks";
 
