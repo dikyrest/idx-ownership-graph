@@ -1,8 +1,7 @@
 import { lazy, memo, Suspense, useMemo, useState } from "react";
-import {
-  fmtInt, fmtPct, holderNodeId, stockGraphElements, stockNodeId, summarizeStock, type ChangeIndex, type Indexed,
-} from "../model";
-import { ChangeNote, RoleBadge } from "./GroupTable";
+import { stockGraphElements, titleCase } from "../group";
+import { fmtInt, fmtPct, holderNodeId, stockNodeId, summarizeStock, type ChangeIndex, type Indexed } from "../model";
+import { ChangeNote, RoleBadge } from "./Badges";
 
 interface Props {
   ix: Indexed;
@@ -50,38 +49,30 @@ function StockCard({ ix, code, open, onToggle, changes, dark, onOpenGroup, onJum
       <button className="ghead shead" onClick={() => onToggle(id)} aria-expanded={open}>
         <span className="caret">{open ? "▼" : "▶"}</span>
         <span className="code">{code}</span>
-        <span className="sname" title={stock.name}>{stock.name}</span>
-        <span className="stop" title={top ? `${TOP_LABEL[top.kind]}: ${top.holder.name}` : undefined}>
-          {top ? (
-            <>
-              <span className="caps">{TOP_LABEL[top.kind]}</span>
-              <span className="stop-name">{top.holder.name}</span> <b>{fmtPct(top.holding.pct)}</b>
-            </>
-          ) : (
-            <span className="muted">Tidak ada pemegang &gt;1%</span>
-          )}
+        <span className="smain">
+          <span className="sname" title={stock.name}>{titleCase(stock.name)}</span>
+          <span className="stop muted" title={top ? `${TOP_LABEL[top.kind]}: ${top.holder.name}` : undefined}>
+            {top ? (
+              <>
+                {TOP_LABEL[top.kind]}: <span className="stop-name">{titleCase(top.holder.name)}</span> {fmtPct(top.holding.pct)}
+              </>
+            ) : (
+              "Tidak ada pemegang >1%"
+            )}
+          </span>
         </span>
         <Composition ctrl={stock.controller_pct} aff={stock.affiliate_pct} other={sum.otherPct} />
         <span className="schg">
-          {sum.labelChanged && <span className="chg chg-role" title="Ada perubahan pemegang berlabel dibanding periode sebelumnya">Δ label</span>}
-          {sum.added > 0 && <span className="chg chg-new" title="Pemegang >1% baru dibanding periode sebelumnya">+{sum.added} baru</span>}
-          {sum.removed > 0 && <span className="chg chg-down" title="Pemegang >1% yang keluar dibanding periode sebelumnya">−{sum.removed} keluar</span>}
+          {(sum.labelChanged || sum.added > 0 || sum.removed > 0) && (
+            <span
+              className="chg chg-role"
+              title={[sum.labelChanged && "label berubah", sum.added && `${sum.added} pemegang baru`, sum.removed && `${sum.removed} keluar`].filter(Boolean).join(" · ")}
+            >
+              berubah
+            </span>
+          )}
         </span>
         <span className="sholders">{stock.holder_count} pemegang</span>
-        {group ? (
-          <span
-            className="sgroup"
-            role="link"
-            tabIndex={0}
-            title={`Buka grup: ${group.title}`}
-            onClick={(e) => { e.stopPropagation(); onOpenGroup(group.id); }}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); e.preventDefault(); onOpenGroup(group.id); } }}
-          >
-            <span className="sgroup-name">{group.title}</span> · {group.stocks.length} saham ↗
-          </span>
-        ) : (
-          <span className="sgroup none" title="Tidak ada pemegang berlabel pengendali/afiliasi">Tanpa grup</span>
-        )}
       </button>
       {open && (
         <div className="gbody">
@@ -91,7 +82,11 @@ function StockCard({ ix, code, open, onToggle, changes, dark, onOpenGroup, onJum
                 Total pemegang &gt;1%: <b>{fmtPct(stock.total_pct)}</b> · berlabel: <b>{fmtPct(stock.labeled_pct)}</b>
               </span>
               <span className="spacer" />
-              {group && <button className="btn" onClick={() => onOpenGroup(group.id)}>Buka grupnya ↗</button>}
+              {group ? (
+                <button className="btn" onClick={() => onOpenGroup(group.id)}>Buka grup ({group.stocks.length} saham) ↗</button>
+              ) : (
+                <span className="muted small">Tanpa grup</span>
+              )}
             </div>
             <table>
               <thead>
@@ -115,7 +110,7 @@ function StockCard({ ix, code, open, onToggle, changes, dark, onOpenGroup, onJum
                       <td className="c-bar">
                         <span className={`bar bar-${h.role ?? "other"}`} style={{ width: `${Math.min(100, h.pct)}%` }} />
                         <span className="cell">
-                          {holder.name} <RoleBadge role={h.role} />
+                          {titleCase(holder.name)} <RoleBadge role={h.role} />
                           {holder.is_custodian && <span className="badge tag" title="Akun kustodian/nominee">Kustodian</span>}
                           {holder.issuer_code && holder.issuer_code !== code && (
                             <button className="badge tag link" onClick={() => onJumpStock(holder.issuer_code!)} title="Pemegang ini juga emiten; buka barisnya">
@@ -151,7 +146,7 @@ function StockCard({ ix, code, open, onToggle, changes, dark, onOpenGroup, onJum
           <Suspense fallback={<div className="graph graph-loading muted">Memuat graph…</div>}>
             <GroupGraph
               graph={graph}
-              showOthers={rows.some((h) => !h.role)}
+              otherLabel="Belum berlabel"
               jumpHint="Klik 2× saham untuk membuka barisnya"
               dark={dark}
               highlight={highlight}
