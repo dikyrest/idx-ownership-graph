@@ -64,6 +64,16 @@ function stylesheet(dark: boolean): StylesheetJson {
       selector: "edge",
       style: { width: "data(width)", "curve-style": "bezier", "line-color": c.affEdge, "line-style": "dashed", opacity: 0.9 },
     },
+    {
+      // Persentase kepemilikan di tengah garis; disembunyikan bila graph di-zoom terlalu kecil.
+      selector: "edge[plabel]",
+      style: {
+        label: "data(plabel)", "font-size": 9, "font-weight": "bold", color: c.label,
+        "font-family": "Inter, system-ui, sans-serif", "text-rotation": "none",
+        "text-background-color": c.labelBg, "text-background-opacity": 0.9, "text-background-padding": "1px",
+        "min-zoomed-font-size": 6,
+      },
+    },
     { selector: 'edge[role="controller"]', style: { "line-color": c.ctrlEdge, "line-style": "solid" } },
     { selector: 'edge[role="other"]', style: { "line-color": c.otherEdge, "line-style": "dotted" } },
     {
@@ -118,7 +128,7 @@ export default function GroupGraph({ graph, otherLabel = "Belum berlabel, 5% ke 
       layout: {
         name: "cose", animate: false, randomize: false, padding: 28, nodeDimensionsIncludeLabels: true,
         // Grup besar dibuat lebih rapat supaya tidak perlu di-zoom out terlalu jauh.
-        idealEdgeLength: () => (elements.length > 60 ? 50 : 70),
+        idealEdgeLength: () => (elements.length > 60 ? 60 : 95),
         nodeRepulsion: () => (elements.length > 60 ? 6000 : 9000),
         gravity: 0.6, numIter: 1500,
       } as cytoscape.LayoutOptions,
